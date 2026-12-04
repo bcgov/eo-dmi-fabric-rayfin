@@ -12,7 +12,10 @@
 # Azure CLI credentials, so the job asks Azure for a Fabric token and passes it
 # to Rayfin as RAYFIN_TOKEN (Rayfin guide: cli/environment-variables.md).
 #
-# Setup, once per GitHub environment (`test`, `production`):
+# Setup, once per GitHub environment (`test`, `production`).
+# scripts/setup-deploy-identity.sh does steps 1, 2, 4 and 5 from a terminal,
+# and adds the identity to the step 3 security group with --fabric-group.
+# Run it with --dry-run first; --help lists its options. By hand:
 # 1. Create a user-assigned managed identity in an Azure resource group your
 #    team controls. It needs no Azure role assignments.
 # 2. Add a federated credential to it:
