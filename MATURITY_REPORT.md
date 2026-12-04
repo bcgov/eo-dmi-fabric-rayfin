@@ -116,7 +116,7 @@ The app runs in Microsoft Fabric, not OpenShift. This dimension is scored on how
 
 - [ ] **Service tokens separated per environment.**
   - There is one deployed environment, a single Fabric workspace, deployed from a workstation with interactive sign-in.
-  - Per-environment identities exist only in the inactive `docs/examples/deploy-workflow.yml`: OIDC via `azure/login`, with a client and tenant ID for each GitHub Environment (`test`, `production`).
+  - Per-environment identities exist only in the inactive `docs/examples/deploy-workflow.yml`: a user-assigned managed identity for each GitHub Environment (`test`, `production`), signed in through OIDC with no stored secret. The deployment identifiers are masked in the public workflow log.
 - [x] **No passwords shared or reused across environments.**
   - The app holds no passwords: `rayfin/rayfin.yml` sets `auth.password.enabled: false`, and users sign in with Microsoft Entra ID.
   - The functions reach the database through the Fabric user data functions connection. No connection strings or credentials are stored in the repository.
@@ -248,7 +248,7 @@ The equal weighting applies, since no organization policy asks for double weight
 
 **Tier 2 (Recommended — Complete Within 1 Sprint):**
 1. **Make the dev-only Rayfin toolchain advisories go away.** Upgrade `@microsoft/rayfin-cli` and `@microsoft/rayfin-local-dev` when a release fixes `tar`, `zod` and `@azure/msal-node`, then remove the accepted risk from `SECURITY.md` (review by 2027-01-04).
-2. **Introduce per-environment deployment identities.** Turn on `docs/examples/deploy-workflow.yml`, with separate GitHub Environments, each with its own Entra workload identity and required reviewers, after confirming the Rayfin CLI accepts Azure CLI credentials.
+2. **Introduce per-environment deployment identities.** Complete the one-time setup listed in `docs/examples/deploy-workflow.yml`: a managed identity per GitHub Environment, the Fabric tenant setting, workspace access, and required reviewers. Then run it in `preview` mode, deploy once to a test workspace, and only then enable it for production.
 3. **Add a post-deploy health gate** to that workflow: run `npm run security:headers` against the deployed URL and fail the job on error.
 4. **Review the eight admin-role accounts.** Each can bypass the ruleset in a pull request.
 
