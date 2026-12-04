@@ -155,3 +155,62 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# ---- Permit registry app ----
+# Logs
+logs
+*.log
+npm-debug.log*
+
+# Dependencies
+node_modules
+
+# Build output
+dist
+dist-e2e
+*.tsbuildinfo
+.vite
+coverage
+
+# Browser test output
+playwright-report
+test-results
+blob-report
+
+# Written by the plugin's legacy `connect semantic model` flow. Apps built from
+# this template reach a model through a connector and never generate it, but the
+# plugin can still write it into an app that used that flow.
+packages/frontend/src/fabric.generated.ts
+
+# Local function host settings may contain developer-only secrets
+packages/functions/local.settings.json
+
+# Generated deployment and environment state
+.env.local
+rayfin/.env
+rayfin/.env.secrets
+rayfin/.deployments.json
+packages/functions/deploymentdata.json
+packages/functions/deploymetadata.json
+
+# Added by Rayfin CLI
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+dist-ssr
+*.local
+rayfin/.env*
+rayfin/.*.tmp
+rayfin/.temp/
+rayfin.config.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Non-secret build settings for the browser-test build (no credentials).
+!packages/frontend/.env.e2e

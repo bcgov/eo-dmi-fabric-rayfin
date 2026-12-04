@@ -1,0 +1,105 @@
+# NOT ACTIVE. This file is kept outside .github/workflows on purpose, so GitHub
+# never runs it. Before enabling it (by moving it back to
+# .github/workflows/deploy.yml), resolve these:
+# - Create the GitHub environment with required reviewers first; running a
+#   workflow that names a missing environment creates it with no protection.
+# - CI has no rayfin/.deployments.json, so pass the existing item explicitly or
+#   `rayfin up` may create a second app item instead of updating the current one.
+# - Confirm the sign-in method against the installed Rayfin deploy guide, which
+#   documents `rayfin login --service-principal` or RAYFIN_TOKEN for CI.
+name: Deploy
+
+# Manual, approved release to Fabric. Runs every CI gate first, then waits for
+# approval on the GitHub environment before any remote write.
+#
+# Setup (once):
+# 1. Create the GitHub environment named below and add required reviewers.
+# 2. Add environment variables AZURE_CLIENT_ID and AZURE_TENANT_ID for a
+#    federated (OIDC) Entra app registration that has access to the Fabric
+#    workspace, and FABRIC_WORKSPACE_ID for the confirmed target workspace.
+# 3. Confirm with the installed guide
+#    (node_modules/@microsoft/rayfin-guide/assets/docs/app-backend/deploy.md)
+#    that the Rayfin CLI version in package-lock.json accepts Azure CLI
+#    credentials for non-interactive deployment. If it does not, deploy from a
+#    workstation instead and keep this workflow for the gates and preview.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment (with required reviewers) to deploy to
+        required: true
+        default: production
+        type: choice
+        options: [test, production]
+
+# Least privilege: nothing by default. Each job asks only for what it needs, so
+# the reusable CI gates never receive the OIDC token permission.
+permissions: {}
+
+# Never cancel a deployment part-way through.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+# `shell: bash` runs every step with `-e -o pipefail`, so a failed deploy piped
+# through `tee` still fails the step.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gates:
+    name: CI gates
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to Fabric
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: npm
+      - run: npm ci
+      # Third-party action: pinned to the commit of release v3.1.0, so a moved tag can't change it.
+      # Federated (OIDC) sign-in only; never add a client secret.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      # Values reach the shell only through `env:`, never interpolated into the script.
+      - name: Preview the deployment
+        env:
+          FABRIC_WORKSPACE_ID: ${{ vars.FABRIC_WORKSPACE_ID }}
+        run: |
+          set -euo pipefail
+          npx rayfin up -n --workspace-id "$FABRIC_WORKSPACE_ID"
+      - name: Deploy
+        env:
+          FABRIC_WORKSPACE_ID: ${{ vars.FABRIC_WORKSPACE_ID }}
+        run: |
+          set -euo pipefail
+          npx rayfin up --json --workspace-id "$FABRIC_WORKSPACE_ID" | tee deploy-result.json
+      - name: Check the deployment result
+        run: node -e "const r=JSON.parse(require('fs').readFileSync('deploy-result.json','utf8')); if (r.status !== 'success') { console.error('Deployment status:', r.status); process.exit(1); }"
+      # Report only. Add --strict to make it a post-deploy gate once the Fabric
+      # hosting returns every required header (see docs/OPERATIONS.md).
+      - name: Report hosting security headers
+        if: ${{ vars.APP_URL != '' }}
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set -euo pipefail
+          node scripts/check-security-headers.mjs "$APP_URL"

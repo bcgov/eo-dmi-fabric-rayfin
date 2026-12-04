@@ -1,0 +1,11 @@
+# Access-control configuration and its enforcement need review by the app owners.
+# Add a GitHub team here when one is created for this app.
+*                                           @mishraomp
+/packages/functions/src/administrators.ts   @mishraomp
+/packages/functions/src/admin.ts            @mishraomp
+/packages/functions/src/rate-limits.ts      @mishraomp
+/packages/functions/src/api-version.ts      @mishraomp
+/packages/functions/api-contract.json       @mishraomp
+/packages/data/src/                         @mishraomp
+/rayfin/rayfin.yml                          @mishraomp
+/.github/                                   @mishraomp
