@@ -30,6 +30,7 @@ What we saw (Rayfin 2.1, December 2026):
 - [Keeping deployment details out of public logs](#keeping-deployment-details-out-of-public-logs)
 - [Hosting security headers](#hosting-security-headers)
 - [Troubleshooting](#troubleshooting)
+- [Deployment record](#deployment-record)
 
 ## Two ways to deploy
 
@@ -44,6 +45,10 @@ The two paths deploy **different apps**. Because of the ownership rule above, an
 app can't move from one path to the other. Pick one path per app and stay on it.
 
 ### From a workstation
+
+Use Node.js **22.13 or later** (CI uses Node 22), an account permitted to deploy to the intended Fabric
+workspace, and the prerequisites in the installed Rayfin guide. The functions
+development workflow also requires Azure Functions Core Tools.
 
 From the workspace root, sign in, preview the approved target, and deploy only
 after reviewing the preview:
@@ -267,3 +272,34 @@ every required header. See [OPERATIONS.md](OPERATIONS.md).
 | Sign-in on the hosted app fails after a deployment | The hosted origin was dropped from the redirect list | Set the `APP_URL` secret and redeploy |
 | Preview blocked by preflight checks | A Rayfin check failed, for example the connector check | Run `npx rayfin up -n` locally against the same workspace to see which check |
 | `Rayfin result: ***` or other masked words in the log | A value under an identifying key was also a common word | Add the word to `PLAIN_VALUES` in `scripts/report-rayfin-result.mjs` |
+
+## Deployment record
+
+The workstation-deployed app is in a Fabric workspace the project team approved. Workspace,
+app item and hosting details aren't recorded in this repository: after a
+deployment, `rayfin up status` reports them, and `rayfin/.deployments.json`
+(git-ignored) holds them locally. The latest `rayfin up` (December 3, 2026)
+reported success for runtime, data, functions and static hosting, and
+`rayfin up status` reported the endpoints reachable.
+
+Live end-to-end verification on December 3, 2026 used CLI-backed local sign-in
+against this deployed backend as an approved administrator:
+
+- create a project with two lat/long points, reload, and confirm it persisted;
+- edit it, reload, and confirm revision 2;
+- add and then remove a manager, producing revisions 3 and 4;
+- view the full change history (created, updated, manager added, manager
+  removed);
+- switch to **All projects** and see every record;
+- open the map and see all 10 points.
+
+The test record is `E2E-TEST-20261203`, labelled **[TEST]**. The application
+intentionally has no delete, so it remains in the registry. The hosted URL was
+confirmed to show only its Microsoft sign-in gate when signed out. After
+Microsoft sign-in, the hosted URL loaded the registry with the Administrator
+role, the **All projects** tab and the sample-data action. Launching the app
+from inside the Fabric portal has not been exercised by automation.
+
+No fabricated workspace IDs, credentials, or endpoints are included.
+The normal application fails closed until its real runtime configuration is
+available; it does not silently substitute browser storage or sample records.

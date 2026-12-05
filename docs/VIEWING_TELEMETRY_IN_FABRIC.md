@@ -197,8 +197,8 @@ traces
 ## Notes
 
 - Telemetry records no personal data: no user IDs, emails, addresses, project
-  text, or raw error messages. See the **Observability** section of the
-  [README](../README.md).
+  text, or raw error messages. See
+  [Observability](OBSERVABILITY.md).
 - Turning telemetry off (`rayfin telemetry disable` followed by `rayfin up`)
   deletes the Application Insights resource and its history. Any queryset or
   dashboard built on it then stops working.

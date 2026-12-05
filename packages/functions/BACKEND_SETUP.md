@@ -3,7 +3,7 @@
 The backend is a set of Fabric user data functions (`src/function_app.ts`) over
 the app's Rayfin MSSQL database. Current details live in maintained documents:
 
-- [`README.md`](../../README.md): what the app does, its data model and access model.
+- [`docs/FEATURES.md`](../../docs/FEATURES.md): what the app does and its access model.
 - [`docs/API.md`](../../docs/API.md): every function, its inputs, outputs, limits
   and error codes (generated from code by `npm run openapi`).
 - [`docs/OPERATIONS.md`](../../docs/OPERATIONS.md): administrators, the people

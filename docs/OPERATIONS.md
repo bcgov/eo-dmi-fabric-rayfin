@@ -30,6 +30,32 @@ To add an administrator:
 2. Open **Administration**, enter their email, add a note such as their name or role, and select **Add administrator**.
 3. If their email isn't found, or more than one account uses it, ask them to copy the **Microsoft account ID** from the menu under their name at the top right, and enter that instead.
 
+### Bootstrap administrators and how they are checked
+
+The three user-approved application administrators are
+`jeff.card@gov.bc.ca`, `omprakash.2.mishra@gov.bc.ca`, and
+`andrew.schwenker@gov.bc.ca`. The functions compare the host-authenticated
+Rayfin base email claim against the server-owned allowlist and verify its
+subject matches the runtime caller. They do not trust browser inputs, assign
+workspace roles, equate Entra object IDs with app subjects, or enable dynamic
+claims. These users still need normal access to open the Fabric app.
+
+There is no public "become admin" endpoint and the first registrant is not
+automatically an administrator. See
+[backend setup and integration gates](../packages/functions/BACKEND_SETUP.md).
+
+## Sample projects
+
+**Add sample projects** is administrator-only and is shown only in development
+builds and builds that set `VITE_ENABLE_SAMPLE_DATA=true` (the browser-test build
+does, through `packages/frontend/.env.e2e`). Hiding the button does not remove the
+`registrySeedSamples` function, which administrators can still call directly. It writes real database records
+and creation history owned by the invoking administrator, skips existing
+`SAMPLE-BC-001` through `SAMPLE-BC-005` references, and never overwrites existing
+records. A failed batch may have committed earlier sample projects; rerun safely
+to finish. Samples are explicitly fictional and use approximate community
+locations, not proposed sites or actual permit records.
+
 ## People directory
 
 `RegistryUsers` maps each account ID to the verified email from that person's sign-in. A row is written or refreshed each time someone opens the app, so the app can show emails instead of account IDs and resolve an email when an owner or administrator adds someone. People who haven't opened the app have no row and are shown by account ID. An email used by more than one account is refused when adding someone; enter the account ID instead. Each person can read only their own row through the data API.
