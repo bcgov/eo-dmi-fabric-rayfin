@@ -36,6 +36,23 @@ test('fails with the reason when the status is not the expected one', () => {
   assert.ok(lines.at(-1).startsWith('::error::Expected Rayfin status "success", got "cancelled"'));
 });
 
+test('prints the error and every failed step of an error result', () => {
+  const failed = {
+    status: 'error',
+    error: 'Static hosting deployment failed.',
+    steps: [
+      { name: 'functionsBuild', status: 'success' },
+      { name: 'staticUpload', status: 'error', error: { code: 'Forbidden', message: 'The caller lacks permission.' } },
+    ],
+  };
+  const { ok, lines } = report(JSON.stringify(failed), 'success');
+  assert.equal(ok, false);
+  assert.ok(lines.includes('error: Static hosting deployment failed.'));
+  assert.ok(lines.includes('failed staticUpload: Forbidden | The caller lacks permission.'));
+  assert.ok(!lines.some((line) => line.includes('failed functionsBuild')));
+  assert.ok(!lines.includes('::add-mask::staticUpload'), 'step names are not masked');
+});
+
 test('accepts an unblocked dry run for a preview, and fails a blocked one', () => {
   assert.equal(report(JSON.stringify({ status: 'dry-run', blocked: false, plan: { workspaceId: 'w', workspaceName: 'Name' } }), 'dry-run').ok, true);
   const blocked = report(JSON.stringify({ status: 'dry-run', blocked: true, plan: { workspaceId: 'w' } }), 'dry-run');

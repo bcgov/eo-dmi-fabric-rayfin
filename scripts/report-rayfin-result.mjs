@@ -8,7 +8,8 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const IDENTIFYING_KEY = /id$|url$|key$|name$|workspace|tenant|item|host|subject|principal|user|email/iu;
+// Not every key ending in `name`: step and check names must stay readable.
+const IDENTIFYING_KEY = /id$|url$|key$|workspace|tenant|item|capacity|host|subject|principal|user|email|displayname/iu;
 
 /** Every string under an identifying key, at any depth. */
 export function identifyingValues(value, key = '') {
@@ -18,6 +19,32 @@ export function identifyingValues(value, key = '') {
     return Object.entries(value).flatMap(([child, entry]) => identifyingValues(entry, child));
   }
   return [];
+}
+
+/** `label: text` lines for an error given as a string or an object with code and message. */
+function describeError(label, error) {
+  if (typeof error === 'string') return error.trim() ? [`${label}: ${error}`] : [];
+  if (!error || typeof error !== 'object') return [];
+  const parts = ['code', 'message', 'hint']
+    .map((field) => error[field])
+    .filter((text) => typeof text === 'string' && text.trim());
+  return parts.length ? [`${label}: ${parts.join(' | ')}`] : [];
+}
+
+/** Every nested object whose status is 'error' or 'failed', as `failed <name>: <detail>`. */
+function failedSteps(value, path = []) {
+  if (Array.isArray(value)) return value.flatMap((entry, index) => failedSteps(entry, [...path, String(index)]));
+  if (!value || typeof value !== 'object') return [];
+  const lines = [];
+  if (path.length && ['error', 'failed'].includes(value.status)) {
+    const name = ['name', 'step', 'id', 'kind'].map((field) => value[field]).find((text) => typeof text === 'string') ?? path.join('.');
+    const detail = describeError('detail', value.error ?? value.message)[0]?.slice('detail: '.length) ?? 'no detail';
+    lines.push(`failed ${name}: ${detail}`);
+  }
+  for (const [key, entry] of Object.entries(value)) {
+    if (key !== 'error') lines.push(...failedSteps(entry, [...path, key]));
+  }
+  return lines;
 }
 
 /** The lines to print, masks first, and whether the result is the expected one. */
@@ -36,6 +63,10 @@ export function report(text, expected) {
   for (const field of ['reason', 'message', 'hint']) {
     if (typeof result?.[field] === 'string' && result[field].trim()) lines.push(`${field}: ${result[field]}`);
   }
+  // Rayfin's JSON errors are `{ status: 'error', error: <message or object> }`,
+  // and a failed step inside a result carries its own `status: 'error'`.
+  lines.push(...describeError('error', result?.error));
+  for (const failure of failedSteps(result)) lines.push(failure);
   if (blocked) lines.push('::error::Rayfin preflight checks blocked the deployment. Run `npx rayfin up -n` locally against the same workspace to see which check failed.');
   else if (!ok) lines.push(`::error::Expected Rayfin status "${expected}", got "${status}".`);
   return { ok, lines };
