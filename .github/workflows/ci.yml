@@ -86,7 +86,7 @@ jobs:
       - name: API contract and docs are current
         run: npm run openapi:check
       - name: Script tests
-        run: node --test scripts/check-security-headers.test.mjs scripts/report-rayfin-result.test.mjs
+        run: node --test scripts/check-security-headers.test.mjs scripts/report-rayfin-result.test.mjs scripts/add-redirect-origin.test.mjs
       - name: Production build
         # build:e2e is the production build without the `rayfin env` step, which needs local deployment state.
         run: npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:e2e

@@ -121,6 +121,22 @@ jobs:
           node scripts/report-rayfin-result.mjs preview-result.json dry-run
           exit "$status"
 
+      # `rayfin up` sends rayfin.yml's allowedRedirectUris to the app before it
+      # uploads the static app, and the committed file leaves the hosted origin
+      # out. Without this, a deployment drops the hosted app's sign-in origin
+      # until (and unless) the upload re-adds it. The change stays in the runner.
+      - name: Keep the hosted app's sign-in origin
+        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_URL" ]]; then
+            echo "::warning::No APP_URL secret on the environment. Fine for a first deployment; set it afterwards (docs/DEPLOYMENT.md)."
+            exit 0
+          fi
+          node scripts/add-redirect-origin.mjs "$APP_URL"
+
       - name: Deploy
         if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
