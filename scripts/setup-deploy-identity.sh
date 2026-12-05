@@ -151,7 +151,7 @@ change() {
   local description="$1"; shift
   if [[ "$DRY_RUN" == true ]]; then
     log_info "[dry-run] $description"
-    printf '          %q' "$@"; printf '\n'
+    printf '         '; printf ' %q' "$@"; printf '\n'
     return 0
   fi
   log_info "$description"
@@ -173,7 +173,12 @@ check_prerequisites() {
   require_command az 'Install the Azure CLI: https://learn.microsoft.com/cli/azure/install-azure-cli'
   az account show >/dev/null 2>&1 || die 'Not signed in to Azure. Run: az login'
   if [[ -n "$SUBSCRIPTION_ID" ]]; then
-    az account set --subscription "$SUBSCRIPTION_ID" || die "Can't switch to subscription $SUBSCRIPTION_ID."
+    # `az account set` changes the CLI's default for every shell; put it back on exit.
+    ORIGINAL_SUBSCRIPTION="$(az_tsv account show --query id)"
+    if [[ "$ORIGINAL_SUBSCRIPTION" != "$SUBSCRIPTION_ID" ]]; then
+      trap 'az account set --subscription "$ORIGINAL_SUBSCRIPTION" >/dev/null 2>&1 || true' EXIT
+      az account set --subscription "$SUBSCRIPTION_ID" || die "Can't switch to subscription $SUBSCRIPTION_ID."
+    fi
   fi
   SUBSCRIPTION_ID="$(az_tsv account show --query id)"
   TENANT_ID="$(az_tsv account show --query tenantId)"
@@ -303,10 +308,8 @@ configure_github() {
 {"wait_timer":0,"prevent_self_review":false,"reviewers":[${reviewers_json}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
 
-  local policies=''
-  if [[ "$DRY_RUN" == false ]]; then
-    policies="$(gh api "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}/deployment-branch-policies" --jq '.branch_policies[].name' 2>/dev/null || true)"
-  fi
+  local policies
+  policies="$(gh api "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}/deployment-branch-policies" --jq '.branch_policies[].name' 2>/dev/null || true)"
   if grep -qx 'main' <<<"$policies"; then
     log_success "Environment '$ENVIRONMENT' already deploys only from main."
   else
