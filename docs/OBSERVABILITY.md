@@ -1,9 +1,14 @@
 # Observability
 
-Rayfin telemetry is enabled (`services.telemetry.enabled: true` in
-`rayfin/rayfin.yml`). Deployment allocates an Application Insights resource and
-serves its connection string in `/rayfin.config.json`. Nothing is baked into
-the bundle, so a promoted build reports to its own stage.
+Rayfin telemetry is on (`services.telemetry.enabled: true` in `rayfin/rayfin.yml`).
+A deployment makes an Application Insights resource and serves its connection string in `/rayfin.config.json`.
+The bundle does not contain the connection string. Thus, a promoted build sends telemetry to the resource of its own stage.
+
+> [!CAUTION]
+> If you turn off telemetry, Rayfin deletes the Application Insights resource and all of its history.
+> Turn it off only if you want to delete this data.
+
+## Signals
 
 | Signal | Source | Application Insights table |
 | --- | --- | --- |
@@ -11,63 +16,59 @@ the bundle, so a promoted build reports to its own stage.
 | Time on page (`browser.page_visit`) and clicks (`browser.user_action.click`) | Browser SDK, `pageView.autoTrackPageVisitTime` and `userAction` instrumentation | `customEvents` |
 | Spans (tracing) `registry.<operation>`, `geocoder.lookup` | `withSpan` in `packages/frontend/src/lib/telemetry.ts` | `dependencies` |
 | Events `app.started`, `registry.project_created`, `registry.project_updated`, `registry.manager_granted`, `registry.manager_revoked`, `registry.samples_seeded`, `geocoder.lookup_completed`, `app.operation_failed`, `app.unhandled_error` | `trackEvent` (OpenTelemetry logs API) | `customEvents` |
-| One structured line per function call (`registry.function`: operation, outcome, duration) | `logged` in `packages/functions/src/registry.ts` | `traces` |
+| One structured line for each function call (`registry.function`: operation, outcome, duration) | `logged` in `packages/functions/src/registry.ts` | `traces` |
 
-How it works:
+## How telemetry works
 
-- The browser SDK starts once in `main.tsx`, after the auth bootstrap, from the
-  existing Rayfin client's runtime configuration. It never blocks the app.
-  Locally there is no connection string, so it warns and every helper becomes a
-  no-op.
-- Collection is deliberate. There is no automatic Fetch/XHR, console or error
-  instrumentation, so spans exist only around registry and geocoder calls.
-  Sampling is 100% because the volume is low. Review it against the telemetry
-  budget before heavier use.
-- **Privacy:** attributes are fixed names, outcome codes, counts and
-  durations. User IDs, emails, addresses, project text, tokens and raw error
-  messages are never recorded.
+- The browser SDK starts one time in `main.tsx`, after the auth bootstrap.
+  It uses the runtime configuration of the Rayfin client. It does not stop the app.
+- On your computer there is no connection string. The SDK shows a warning, and each helper does nothing.
+- The app collects only the data that it selects.
+  There is no automatic Fetch, XHR, console or error instrumentation. Thus, spans occur only for registry and geocoder calls.
+- Sampling is 100%, because the volume is low.
+  Before the use increases, compare the sampling with the telemetry budget.
+- **Privacy:** attributes are fixed names, outcome codes, counts and durations.
+  The app does not record user IDs, emails, addresses, project text, tokens or raw error messages.
 
 ## Web analytics table (`WebAnalyticsEvents`)
 
-Every page view, time on page and click is also stored in the app's own
-database, in the `WebAnalyticsEvents` table, so it can be joined and reported
-on in Fabric alongside the registry data.
+The app also keeps each page view, time on page and click in its own database, in the `WebAnalyticsEvents` table.
+Thus, you can join this data with the registry data in Fabric and make reports.
 
-How it is built, in the order the request asked for:
+The design has three parts:
 
-1. **Rayfin out of the box.** `@microsoft/rayfin-telemetry` initializes the
-   Microsoft OpenTelemetry browser distribution, which collects all three
-   signals itself: page views (`browser.page_view`, including load timing),
-   time on page (`pageView.autoTrackPageVisitTime`) and clicks (the
-   `userAction` instrumentation from `@microsoft/opentelemetry-browser/instrumentations`).
-   Rayfin has no built-in analytics table, so the only custom piece is the sink.
-2. **Navigation as page views.** The app's views are mirrored into the URL
-   (`?view=map`, `?view=create`; see `src/lib/url-view.ts`). The SDK sees each
-   switch as a soft navigation, back/forward work, and `routeResolver` names
-   the page (`/browse`, `/map`, `/create`, `/edit`, `/admin`).
-3. **One cross-cutting wrapper.** `AnalyticsTableProcessor`
-   (`src/lib/web-analytics.ts`) is an OpenTelemetry `LogRecordProcessor`
-   registered once in `startTelemetry`. It maps the SDK's records to rows,
-   batches them (50 per call, every 10 seconds and when the page is hidden) and
-   sends them to the `analyticsRecord` function. No component calls it.
-   Application Insights export is unchanged.
+1. **Rayfin standard telemetry.** `@microsoft/rayfin-telemetry` starts the Microsoft OpenTelemetry browser distribution.
+   This distribution collects all three signals:
+   - page views (`browser.page_view`, with load time);
+   - time on page (`pageView.autoTrackPageVisitTime`);
+   - clicks (the `userAction` instrumentation from `@microsoft/opentelemetry-browser/instrumentations`).
+
+   Rayfin has no analytics table. Thus, the only custom part is the sink.
+2. **Navigation as page views.** The app puts its view in the URL (`?view=map`, `?view=create`; refer to `src/lib/url-view.ts`).
+   The SDK records each view change as a soft navigation. Back and forward work.
+   `routeResolver` gives the page name (`/browse`, `/map`, `/create`, `/edit`, `/admin`).
+3. **One wrapper for all events.** `AnalyticsTableProcessor` (`src/lib/web-analytics.ts`) is an OpenTelemetry `LogRecordProcessor`.
+   `startTelemetry` registers it one time.
+   It changes the SDK records into rows and sends them to the `analyticsRecord` function in batches.
+   A batch has no more than 50 rows. The processor sends a batch each 10 seconds and when the page is hidden.
+   No component calls the processor. The export to Application Insights does not change.
 
 | Column | Meaning |
 | --- | --- |
 | `eventType` | `page_view`, `page_visit` (time on page) or `click` |
 | `occurredAt`, `receivedAt` | Browser time of the event; server time of storage |
-| `owner_id` | Signed-in user id, set by the server (never trusted from the browser) |
-| `userEmail`, `userName` | Signed-in user's email (from the verified token) and display name, set by the server. The name comes from the token's `name` claim when present, otherwise it is derived from the email (`jeff.card@gov.bc.ca` → `Jeff Card`). Rows recorded before these columns were added are `NULL`. |
-| `sessionId`, `pageViewId`, `pageIndex` | Browser session, page view and its order within the session |
-| `pageName`, `path`, `referrer`, `navigationType` | Route name, path (only `?view=` kept), previous page, and `navigate`/`push`/`replace`/`reload`/`traverse` |
+| `owner_id` | ID of the signed-in user. The server sets it. The server does not trust a value from the browser. |
+| `userEmail`, `userName` | Email (from the verified token) and display name of the signed-in user. The server sets them. The name comes from the `name` claim of the token. If there is no claim, the server makes the name from the email (`jeff.card@gov.bc.ca` → `Jeff Card`). Rows from before these columns existed have `NULL`. |
+| `sessionId`, `pageViewId`, `pageIndex` | Browser session, page view and its position in the session |
+| `pageName`, `path`, `referrer`, `navigationType` | Route name, path (only `?view=` is kept), previous page, and `navigate`, `push`, `replace`, `reload` or `traverse` |
 | `durationMs` | Time on page for `page_visit`; load duration for `page_view` |
-| `loadNetworkMs`, `loadServerMs`, `loadDomMs` | Initial-load timing breakdown |
-| `elementTag`, `elementSelector`, `elementTags`, `mouseButton`, `pageX`, `pageY` | Clicked element (CSS selector and `data-otel-*` attributes, never its text) and position |
+| `loadNetworkMs`, `loadServerMs`, `loadDomMs` | Parts of the time for the initial load |
+| `elementTag`, `elementSelector`, `elementTags`, `mouseButton`, `pageX`, `pageY` | The clicked element (CSS selector and `data-otel-*` attributes, never its text) and its position |
 | `viewportWidth`, `viewportHeight` | Window size |
 
-Rows are append-only through the function. Through the data API each user can
-read only their own rows; administrators query the full table in Fabric, for
-example in the SQL analytics endpoint:
+The function only adds rows. It does not change or delete them.
+Through the Data API, each user can read only their own rows.
+Administrators query the full table in Fabric, for example in the SQL analytics endpoint:
 
 ```sql
 SELECT pageName, COUNT(*) AS views, AVG(CAST(durationMs AS bigint)) AS avgMs
@@ -85,11 +86,14 @@ FROM dbo.WebAnalyticsEvents WHERE userEmail = 'jeff.card@gov.bc.ca'
 ORDER BY occurredAt;
 ```
 
-Delivery is best effort. A batch that fails is dropped with a console warning
-and never affects the user, and the final time-on-page of a closed tab is not
-recorded (an SDK limitation).
+The delivery is best effort:
 
-Query with Write permission on the app item:
+- If a batch fails, the app shows a warning in the console and discards the batch. The user does not see an effect.
+- The app does not record the last time on page of a closed tab. This is a limit of the SDK.
+
+## Query telemetry from the CLI
+
+You must have Write permission on the app item. Then run:
 
 ```powershell
 npx rayfin telemetry query "customEvents | where timestamp > ago(1h) | summarize count() by name" --timespan PT1H --json
@@ -97,8 +101,5 @@ npx rayfin telemetry query "dependencies | where timestamp > ago(1h) | summarize
 npx rayfin telemetry query "traces | where message has 'registry.function' | order by timestamp desc | take 20" --timespan PT1H --json
 ```
 
-To view telemetry in the Fabric portal (KQL Queryset or Real-Time Dashboard), see
+To see telemetry in the Fabric portal (KQL Queryset or Real-Time Dashboard), refer to
 [Viewing app telemetry in Microsoft Fabric](VIEWING_TELEMETRY_IN_FABRIC.md).
-
-Disabling telemetry deletes the Application Insights resource and its history.
-Do it only on purpose.

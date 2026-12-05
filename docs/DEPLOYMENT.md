@@ -1,23 +1,23 @@
-# Deploying to Microsoft Fabric
+# Deploy to Microsoft Fabric
 
 > [!CAUTION]
-> **A Rayfin app created by a user can NEVER be taken over by a managed identity.**
+> **A managed identity can NEVER take over a Rayfin app that a user created.**
 > **Only the identity that CREATED a Rayfin app can deploy to it, for the life of that app.**
 >
-> - **An app you created with `npx rayfin up` from a workstation can only ever be deployed by you.** GitHub Actions can't deploy it, even if its managed identity is a workspace Admin.
-> - **An app the managed identity created can only ever be deployed by that identity.** Nobody can `rayfin up` it from a workstation.
-> - **Don't delete and recreate the managed identity.** A new identity is a different principal, so it isn't the owner of the apps the old one created.
+> - **If you create an app with `npx rayfin up` from a workstation, only you can deploy it.** GitHub Actions cannot deploy it, also when its managed identity is a workspace Admin.
+> - **If the managed identity creates an app, only that identity can deploy it.** Nobody can deploy it with `rayfin up` from a workstation.
+> - **Do not delete the managed identity and make it again.** A new identity is a different principal. It is not the owner of the apps that the old identity created.
 >
-> To deploy from GitHub Actions, point `FABRIC_ITEM_NAME` at a **new** app name. The identity's first deployment creates the app, and the identity owns it from then on.
+> To deploy from GitHub Actions, set `FABRIC_ITEM_NAME` to a **new** app name. The first deployment of the identity creates the app. After that, the identity is the owner of the app.
 
-What we saw (Rayfin 2.1, December 2026):
+These are the results of tests with Rayfin 2.1 in December 2026:
 
-| Attempt | Result |
+| Test | Result |
 | --- | --- |
-| The managed identity deploys a user-created app, as workspace Contributor or Admin | Rayfin `403`: "Only AppBackend artifact owner can perform this operation" (the data API configuration step) |
-| Reassign the app's identity through the Fabric REST API (`items/{id}/identities/default/assign`) | Fabric `400`: "Operation not supported for requested item". Fabric supports this only for some item types, not Rayfin apps |
-| Rayfin's `--allow-takeover` flag | Does nothing. It sits behind a Rayfin feature flag that is off. Don't turn it on |
-| The managed identity deploys an app it created | Works: first deployment creates the app, later ones update it |
+| The managed identity deploys an app that a user created. The identity is workspace Contributor or Admin. | Rayfin `403`: "Only AppBackend artifact owner can perform this operation" (in the data API configuration step) |
+| Assign a different identity to the app with the Fabric REST API (`items/{id}/identities/default/assign`) | Fabric `400`: "Operation not supported for requested item". Fabric supports this operation only for some item types. It does not support it for Rayfin apps. |
+| The Rayfin `--allow-takeover` flag | No effect. A Rayfin feature flag controls it, and the flag is off. Do not turn it on. |
+| The managed identity deploys an app that it created | Success. The first deployment creates the app. The subsequent deployments update it. |
 
 ## Contents
 
@@ -25,9 +25,9 @@ What we saw (Rayfin 2.1, December 2026):
 - [How the GitHub Actions deployment works](#how-the-github-actions-deployment-works)
 - [One-time setup](#one-time-setup)
 - [First deployment](#first-deployment)
-- [Later deployments](#later-deployments)
+- [Subsequent deployments](#subsequent-deployments)
 - [Pull request previews](#pull-request-previews)
-- [Keeping deployment details out of public logs](#keeping-deployment-details-out-of-public-logs)
+- [Deployment details and public logs](#deployment-details-and-public-logs)
 - [Hosting security headers](#hosting-security-headers)
 - [Troubleshooting](#troubleshooting)
 - [Deployment record](#deployment-record)
@@ -36,32 +36,53 @@ What we saw (Rayfin 2.1, December 2026):
 
 | | From a workstation | From GitHub Actions |
 | --- | --- | --- |
-| Who signs in | You, with `npx rayfin login` | A user-assigned managed identity, through GitHub's OIDC token. No stored secret |
-| Which app | The app you created | The app the identity created |
-| Approval | You decide | The GitHub environment's required reviewers, if it has any |
-| Workflow | none | `.github/workflows/deploy.yml` (manual), `.github/workflows/deploy-preview.yml` (pull requests, preview only) |
+| Who signs in | You, with `npx rayfin login` | A user-assigned managed identity, with the GitHub OIDC token. No stored secret. |
+| Which app | The app that you created | The app that the identity created |
+| Approval | You | The required reviewers of the GitHub environment, if it has reviewers |
+| Workflow | None | `.github/workflows/deploy.yml` (manual) and `.github/workflows/deploy-preview.yml` (pull requests, preview only) |
 
-The two paths deploy **different apps**. Because of the ownership rule above, an
-app can't move from one path to the other. Pick one path per app and stay on it.
+The two ways deploy **different apps**.
+Because of the ownership rule, an app cannot move from one way to the other.
+Select one way for each app and use only that way.
 
 ### From a workstation
 
-Use Node.js **22.13 or later** (CI uses Node 22), an account permitted to deploy to the intended Fabric
-workspace, and the prerequisites in the installed Rayfin guide. The functions
-development workflow also requires Azure Functions Core Tools.
+You must have:
 
-From the workspace root, sign in, preview the approved target, and deploy only
-after reviewing the preview:
+- Node.js 22.13 or later. CI uses Node 22.
+- An account with permission to deploy to the approved Fabric workspace.
+- The prerequisites in the installed Rayfin guide.
+- Azure Functions Core Tools, for the functions development workflow.
 
-```powershell
-npx rayfin login
-npx rayfin up -n --workspace-id <approved-workspace-id>
-npx rayfin up --workspace-id <approved-workspace-id> --json
-```
+Do these steps from the workspace root:
 
-Rayfin records the workspace and app in `rayfin/.deployments.json` (git-ignored),
-so later deployments go to the same app. Never add `--force`: it allows
-destructive schema changes.
+1. Sign in:
+
+   ```powershell
+   npx rayfin login
+   ```
+
+2. Do a preview of the deployment to the approved workspace:
+
+   ```powershell
+   npx rayfin up -n --workspace-id <approved-workspace-id>
+   ```
+
+3. Examine the preview.
+4. If the preview is correct, deploy:
+
+   ```powershell
+   npx rayfin up --workspace-id <approved-workspace-id> --json
+   ```
+
+Rayfin records the workspace and the app in `rayfin/.deployments.json`. Git ignores this file.
+Thus, the subsequent deployments go to the same app.
+
+> [!WARNING]
+> Do not add `--force`. It allows schema changes that can delete data.
+
+Use the direct hosting URL from Rayfin, or the link to the app in the Fabric portal.
+Protected hosting and Microsoft sign-in stay on. Password access and anonymous access stay off.
 
 ## How the GitHub Actions deployment works
 
@@ -73,233 +94,248 @@ GitHub Actions job  --(OIDC token for environment X)-->  Microsoft Entra ID
 npx rayfin up --workspace-id <secret> --item-name <variable> --yes
         |
         v
-Fabric workspace: the app the managed identity created
+Fabric workspace: the app that the managed identity created
 ```
 
-1. The job runs in a GitHub environment (`test` or `production`) and gets a
-   GitHub OIDC token whose subject names the repository and that environment.
-2. `azure/login` exchanges it for a token of the managed identity. The identity's
-   federated credential trusts only that subject.
-3. Each step that calls Rayfin asks the Azure CLI for a Fabric token, masks it,
-   and passes it to `rayfin up` as `RAYFIN_TOKEN`. The token is never written to
-   `GITHUB_ENV`, so other steps can't read it.
-4. `rayfin up` names the workspace and the app explicitly (CI has no
-   `rayfin/.deployments.json`) and passes `--yes`, which reuses the app with that
-   name or creates it. `--yes` would also approve assigning a capacity to a
-   workspace without one, so only target workspaces that already have capacity.
+1. The job runs in a GitHub environment (`test` or `production`).
+   It gets a GitHub OIDC token. The subject of the token contains the repository and the environment.
+2. `azure/login` exchanges this token for a token of the managed identity.
+   The federated credential of the identity trusts only that subject.
+3. Each step that calls Rayfin gets a Fabric token from the Azure CLI.
+   The step masks the token and gives it to `rayfin up` as `RAYFIN_TOKEN`.
+   The step does not write the token to `GITHUB_ENV`. Thus, other steps cannot read it.
+4. `rayfin up` gets the workspace and the app name from the command, because CI has no `rayfin/.deployments.json`.
+   The `--yes` flag uses the app with that name. If the app does not exist, Rayfin creates it.
 
-`deploy.yml` runs every CI gate first (it calls `ci.yml`), then:
+> [!CAUTION]
+> The `--yes` flag also approves the assignment of a capacity to a workspace that has no capacity.
+> Use only target workspaces that already have a capacity.
+
+`deploy.yml` runs all the CI checks first (it calls `ci.yml`). Then it does these steps:
 
 | Step | `mode: preview` | `mode: deploy` |
 | --- | --- | --- |
-| Check the environment's secrets and `FABRIC_ITEM_NAME` | yes | yes |
-| `rayfin up --dry-run` and report the result | yes | yes |
-| Add the hosted app's origin to the sign-in redirect list (in the runner only) | no | yes |
-| `rayfin up --yes` and report the result | no | yes |
-| Report the hosting security headers | no | yes |
+| Check the secrets and `FABRIC_ITEM_NAME` of the environment | Yes | Yes |
+| Run `rayfin up --dry-run` and show the result | Yes | Yes |
+| Add the origin of the hosted app to the sign-in redirect list (in the runner only) | No | Yes |
+| Run `rayfin up --yes` and show the result | No | Yes |
+| Show the hosting security headers | No | Yes |
 
 ## One-time setup
 
-You need, for each GitHub environment:
+You must have these items for each GitHub environment:
 
-- a user-assigned managed identity with a federated credential for that environment;
-- the Fabric tenant setting that lets service principals call Fabric APIs;
-- a role for the identity in the target Fabric workspace;
-- the GitHub environment, with its secrets and variable.
+- A user-assigned managed identity, with a federated credential for that environment.
+- The Fabric tenant setting that lets service principals call Fabric APIs.
+- A role for the identity in the target Fabric workspace.
+- The GitHub environment, with its secrets and its variable.
 
-`scripts/setup-deploy-identity.sh` does all of it except the tenant setting.
-Run it from Bash (Git Bash or WSL on Windows) after `az login` and
-`gh auth login`, with `--dry-run` first:
+`scripts/setup-deploy-identity.sh` makes all of these items, but not the tenant setting.
 
-```bash
-scripts/setup-deploy-identity.sh -g <resource-group> -n <identity-name> \
-  -e test -w <fabric-workspace-id> --item-name <new-app-name> --dry-run
-```
+1. Open Bash (Git Bash or WSL on Windows).
+2. Sign in with `az login` and `gh auth login`.
+3. Run the script with `--dry-run` first:
+
+   ```bash
+   scripts/setup-deploy-identity.sh -g <resource-group> -n <identity-name> \
+     -e test -w <fabric-workspace-id> --item-name <new-app-name> --dry-run
+   ```
+
+4. Examine the output. If it is correct, run the same command without `--dry-run`.
 
 | Option | Meaning |
 | --- | --- |
-| `-g`, `-n` | Resource group and name of the managed identity. It gets no Azure role assignments |
-| `-e` | GitHub environment: `test` or `production` |
-| `-w` | Fabric workspace the app deploys to |
-| `--item-name` | Sets `FABRIC_ITEM_NAME`. Use a **new** name; the identity's first deployment creates the app |
-| `--app-url` | Sets `APP_URL` after the first deployment (see [First deployment](#first-deployment)) |
-| `--workspace-role` | `Contributor` (default) is enough. `Member` and `Admin` are allowed but not needed |
-| `--fabric-group` | Adds the identity to the security group the tenant setting is scoped to (you must own the group) |
-| `--reviewer` | Required reviewer for the environment; repeatable. Without it, the environment's reviewers are kept as they are (a new environment gets you) |
+| `-g`, `-n` | The resource group and the name of the managed identity. The identity gets no Azure role assignments. |
+| `-e` | The GitHub environment: `test` or `production` |
+| `-w` | The Fabric workspace for the deployment |
+| `--item-name` | Sets `FABRIC_ITEM_NAME`. Use a **new** name. The first deployment of the identity creates the app. |
+| `--app-url` | Sets `APP_URL` after the first deployment (refer to [First deployment](#first-deployment)) |
+| `--workspace-role` | `Contributor` (default) is sufficient. You can use `Member` or `Admin`, but they are not necessary. |
+| `--fabric-group` | Adds the identity to the security group of the tenant setting. You must be an owner of the group. |
+| `--reviewer` | A required reviewer for the environment. You can use this option more than one time. If you do not use it, the script keeps the current reviewers. A new environment gets you as the reviewer. |
 | `--allow-pull-requests` | Lets pull request runs use the environment, for the preview workflow |
-| `-s`, `-r` | Azure subscription (default: current) and repository (default: `bcgov/eo-dmi-fabric-rayfin`) |
-| `--skip-github` | Azure and Fabric only |
+| `-s`, `-r` | The Azure subscription (default: current) and the repository (default: `bcgov/eo-dmi-fabric-rayfin`) |
+| `--skip-github` | Does only the Azure and Fabric steps |
 
-Every step checks what exists first, so it's safe to re-run. It restores your
-Azure CLI subscription when it finishes.
+Each step of the script first checks what exists. Thus, you can run the script again safely.
+At the end, the script sets your Azure CLI subscription back to its initial value.
 
 ### What the script sets up
 
-**Federated credential.** The subject must match the `sub` claim of GitHub's
-OIDC token exactly. bcgov repositories use GitHub's immutable, ID-based subjects,
-for example `repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:test`, not the
-older `repo:<owner>/<repo>:environment:test`. The script reads the right prefix
-from `GET repos/<owner>/<repo>/actions/oidc/customization/sub`. A mismatch fails
-sign-in with `AADSTS700213`.
+**Federated credential.** The subject must be the same as the `sub` claim of the GitHub OIDC token.
+bcgov repositories use the immutable, ID-based subjects of GitHub, for example
+`repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:test`.
+They do not use the old format `repo:<owner>/<repo>:environment:test`.
+The script gets the correct prefix from `GET repos/<owner>/<repo>/actions/oidc/customization/sub`.
+If the subject is not correct, sign-in fails with `AADSTS700213`.
 
-**Fabric workspace role.** Added through the Fabric REST API. Contributor can
-create and update apps; the ownership rule, not the role, decides which app the
-identity can deploy.
+**Fabric workspace role.** The script adds the role with the Fabric REST API.
+Contributor can create and update apps.
+The ownership rule, not the role, controls which app the identity can deploy.
 
 **GitHub environment.**
 
 | Name | Kind | Value |
 | --- | --- | --- |
-| `AZURE_CLIENT_ID` | secret | The managed identity's client ID |
-| `AZURE_TENANT_ID` | secret | The Microsoft Entra tenant |
-| `FABRIC_WORKSPACE_ID` | secret | The target workspace |
-| `APP_URL` | secret | The hosted app's address, after the first deployment |
-| `FABRIC_ITEM_NAME` | variable | The app name the identity creates and owns |
-| `RAYFIN_TOKEN_RESOURCE` | variable, optional | Token audience. Default `https://api.fabric.microsoft.com` |
+| `AZURE_CLIENT_ID` | Secret | The client ID of the managed identity |
+| `AZURE_TENANT_ID` | Secret | The Microsoft Entra tenant |
+| `FABRIC_WORKSPACE_ID` | Secret | The target workspace |
+| `APP_URL` | Secret | The address of the hosted app, after the first deployment |
+| `FABRIC_ITEM_NAME` | Variable | The name of the app that the identity creates and owns |
+| `RAYFIN_TOKEN_RESOURCE` | Variable, optional | The token audience. The default is `https://api.fabric.microsoft.com`. |
 
-The identifiers are **secrets**, not variables, because GitHub prints a step's
-environment values in the public log before the step can mask them. Secrets are
-masked everywhere.
+The identifiers are **secrets**, not variables.
+GitHub shows the environment values of a step in the public log before the step can mask them. GitHub masks secrets everywhere.
 
-Deployment branch policy: `main`, plus `refs/pull/*/merge` with
-`--allow-pull-requests` (a `pull_request` run has that ref, not the branch name).
+The deployment branch policy allows `main`.
+With `--allow-pull-requests`, it also allows `refs/pull/*/merge`. A `pull_request` run has this ref, not the branch name.
 
 ### Fabric tenant setting
 
-A Fabric administrator must turn on **Service principals can call Fabric public
-APIs** (formerly "Service principals can use Fabric APIs"), for the whole
-organization or for a security group that contains the identity. Workspace
-access alone isn't enough. The setting is on by default for new tenants, and it
-is on for the identity used here. If a preview fails with `401` or `403` when it
-signs in to Fabric, ask a Fabric administrator to check it.
+A Fabric administrator must turn on **Service principals can call Fabric public APIs**.
+The old name of this setting is "Service principals can use Fabric APIs".
+The setting must apply to the full organization, or to a security group that contains the identity.
+Access to the workspace is not sufficient.
+
+The setting is on by default for new tenants. It is on for the identity of this app.
+If a preview fails with `401` or `403` during the Fabric sign-in, ask a Fabric administrator to examine the setting.
 
 ## First deployment
 
-GitHub lists a manually run workflow under **Actions** only once its file is on
-the default branch, so `deploy.yml` must be on `main` first.
+GitHub shows a manual workflow under **Actions** only when the workflow file is on the default branch.
+Thus, `deploy.yml` must be on `main` first.
 
-1. In GitHub, run **Actions > Deploy** with your environment and `mode: preview`.
-   It changes nothing and shows whether the identity can sign in and reach the
-   workspace.
-2. Run it again with `mode: deploy`. The identity creates the app named by
-   `FABRIC_ITEM_NAME` and owns it from now on. The log warns that `APP_URL` is
-   not set; that's expected the first time.
-3. Find the hosted address. Signed in as someone with access to the workspace,
-   open the app in the Fabric portal, or read it from the deployment status API:
+1. In GitHub, run **Actions > Deploy**. Select your environment and `mode: preview`.
+   The preview does not change Fabric. It shows if the identity can sign in and connect to the workspace.
+2. Run the workflow again with `mode: deploy`.
+   The identity creates the app with the name in `FABRIC_ITEM_NAME`. After that, the identity is the owner of the app.
+   The log shows a warning that `APP_URL` is not set. This is correct for the first deployment.
+3. Find the hosted address. Sign in with an account that has access to the workspace. Then do one of these steps:
+   - Open the app in the Fabric portal.
+   - Get the address from the deployment status API:
 
-   ```bash
-   az rest --method get --resource https://api.fabric.microsoft.com \
-     --url "https://api.fabric.microsoft.com/v1/workspaces/<workspace-id>/appBackends/<item-id>/__private/deploy/status" \
-     --query hostingUrl --output tsv
-   ```
+     ```bash
+     az rest --method get --resource https://api.fabric.microsoft.com \
+       --url "https://api.fabric.microsoft.com/v1/workspaces/<workspace-id>/appBackends/<item-id>/__private/deploy/status" \
+       --query hostingUrl --output tsv
+     ```
 
-4. Save it as the `APP_URL` secret (re-run the setup script with `--app-url`, or
-   `gh secret set APP_URL --env <environment>`).
-5. Give the people who use the app access to it in Fabric, as for any Fabric
-   app. Workspace members already have it.
+4. Save the address as the `APP_URL` secret.
+   Run the setup script again with `--app-url`, or run `gh secret set APP_URL --env <environment>`.
+5. Give the users of the app access to it in Fabric, as for all Fabric apps. Workspace members already have access.
 
-## Later deployments
+## Subsequent deployments
 
-Run **Actions > Deploy** with `mode: preview`, check the result, then
-`mode: deploy`. Deployments run one at a time per environment and are never
-cancelled part-way.
+1. Run **Actions > Deploy** with `mode: preview`.
+2. Examine the result.
+3. Run **Actions > Deploy** with `mode: deploy`.
 
-### Why the hosted origin is added before each deployment
+The deployments for one environment run one at a time. GitHub does not cancel a deployment before it ends.
 
-`rayfin up` sends `services.auth.allowedRedirectUris` from `rayfin/rayfin.yml`
-to the app **before** it uploads the static site, and adds the hosted origin
-only after a successful upload. The committed `rayfin.yml` leaves the hosted
-origin out, because it names the deployment's host. So a deployment from a
-fresh checkout would drop the hosted app's sign-in origin, and leave it dropped
-if the upload failed.
+### Why the workflow adds the hosted origin before each deployment
 
-The **Keep the hosted app's sign-in origin** step runs
-`node scripts/add-redirect-origin.mjs "$APP_URL"`, which adds the origin to the
-runner's copy of `rayfin.yml` before `rayfin up`. It never prints the origin and
-the change is never committed.
+`rayfin up` sends `services.auth.allowedRedirectUris` from `rayfin/rayfin.yml` to the app **before** it uploads the static site.
+It adds the hosted origin only after a successful upload.
+The committed `rayfin.yml` does not contain the hosted origin, because the origin identifies the deployment host.
+Thus, a deployment from a new checkout removes the sign-in origin of the hosted app.
+If the upload fails, the origin stays removed.
+
+The **Keep the hosted app's sign-in origin** step runs `node scripts/add-redirect-origin.mjs "$APP_URL"`.
+This script adds the origin to the copy of `rayfin.yml` in the runner, before `rayfin up`.
+The script does not show the origin. Nobody commits the change.
 
 ## Pull request previews
 
-`.github/workflows/deploy-preview.yml` runs `rayfin up --dry-run` against the
-`test` environment on pull requests that change the app. It shows whether the
-change would deploy, and changes nothing. It skips forks and bot pull requests.
+`.github/workflows/deploy-preview.yml` runs `rayfin up --dry-run` against the `test` environment.
+It runs for pull requests that change the app. It shows if the change can deploy, and it does not change Fabric.
+It does not run for forks or for pull requests from bots.
 
 > [!WARNING]
-> **Pull request code runs with the identity's Fabric token for the test workspace.**
-> A pull request can also edit the workflow, so anyone who can push a branch to
-> this repository can act as the identity in that workspace. Either add required
-> reviewers to the `test` environment, so every run waits for approval, or keep
-> the test workspace free of anything that matters. Today the `test` environment
-> has no required reviewers. Never use `--allow-pull-requests` on `production`.
+> **Pull request code runs with the Fabric token of the identity for the test workspace.**
+> A pull request can also change the workflow.
+> Thus, a person who can push a branch to this repository can act as the identity in that workspace.
+> Do one of these steps:
+>
+> - Add required reviewers to the `test` environment. Then each run waits for approval.
+> - Keep the test workspace free of important data.
+>
+> At this time, the `test` environment has no required reviewers.
+> Do not use `--allow-pull-requests` for `production`.
 
 The preview is not a required check.
 
-## Keeping deployment details out of public logs
+## Deployment details and public logs
 
-Logs of a public repository are public. The workflows:
+The logs of a public repository are public. The workflows protect the deployment details:
 
-- keep identifiers in environment secrets (see above);
-- send Rayfin's JSON output to a file, then print only its status through
-  `scripts/report-rayfin-result.mjs`. That script masks every value under an
-  identifying key (IDs, URLs, keys, workspace, item, host, tenant, user and similar)
-  before printing anything, and prints the reason, hint, error and failed steps
-  of a failed result;
-- mask the Fabric token, delete the result files, and sign out of Azure at the end.
+- The identifiers are environment secrets (refer to [GitHub environment](#what-the-script-sets-up)).
+- The workflows write the JSON output of Rayfin to a file. Then `scripts/report-rayfin-result.mjs` shows only its status.
+  Before it shows a line, the script masks each value under an identifying key, for example IDs, URLs, keys, workspace, item, host, tenant and user.
+  For a failed result, it shows the reason, the hint, the error and the failed steps.
+- The workflows mask the Fabric token. At the end, they delete the result files and sign out of Azure.
 
-Don't add `echo`, `--verbose` or `set -x` to these steps. If a value leaks, delete
-the run's logs (**Actions > the run > ... > Delete all logs**).
+> [!CAUTION]
+> Do not add `echo`, `--verbose` or `set -x` to these steps. They can show identifiers in the public log.
+> If a value is in a log, delete the logs of the run: **Actions > the run > ... > Delete all logs**.
 
 ## Hosting security headers
 
-After a deployment, `scripts/check-security-headers.mjs` reports the headers the
-hosted app returns. It is report-only: Fabric hosting controls these headers, not
-this app. On the last deployment, HSTS passed; `X-Content-Type-Options` and
-`Content-Security-Policy` were missing; framing, referrer and permissions policies
-were warnings. Add `--strict` to the step to make it a gate once Fabric returns
-every required header. See [OPERATIONS.md](OPERATIONS.md).
+After a deployment, `scripts/check-security-headers.mjs` shows the headers that the hosted app returns.
+The check only shows a report. Fabric hosting controls these headers. This app does not control them.
+
+In the last deployment:
+
+- HSTS passed.
+- `X-Content-Type-Options` and `Content-Security-Policy` were missing.
+- The framing, referrer and permissions policies had warnings.
+
+When Fabric returns all the necessary headers, add `--strict` to the step. The check then stops a deployment that fails.
+For more information, refer to [OPERATIONS.md](OPERATIONS.md#security-headers).
 
 ## Troubleshooting
 
-| Symptom | Cause | Fix |
+| Symptom | Cause | Repair |
 | --- | --- | --- |
-| `403` "Only AppBackend artifact owner can perform this operation" | The identity is deploying an app it didn't create | Use a new `FABRIC_ITEM_NAME`. The app can't be taken over (see the top of this page) |
-| `400` "Operation not supported for requested item" when reassigning an identity | Fabric doesn't support identity reassignment for Rayfin apps | Same as above |
-| `AADSTS700213: No matching federated identity record found` | The federated credential's subject doesn't match the token | Re-run the setup script; it reads the subject format from GitHub |
-| `401` or `403` signing in to Fabric | Tenant setting off for the identity, or no workspace role | Ask a Fabric administrator about the tenant setting; re-run the setup script |
-| Job rejected: "branch is not allowed to deploy to the environment" | The environment's branch policy has no rule for this ref | Run from `main`; for pull requests, re-run the setup script with `--allow-pull-requests` |
-| Job waits for approval | The environment has required reviewers | A reviewer approves the run in GitHub |
-| "Set the ... secret" or "Set the FABRIC_ITEM_NAME variable" | The environment is not configured | Re-run the setup script |
-| Sign-in on the hosted app fails after a deployment | The hosted origin was dropped from the redirect list | Set the `APP_URL` secret and redeploy |
-| Preview blocked by preflight checks | A Rayfin check failed, for example the connector check | Run `npx rayfin up -n` locally against the same workspace to see which check |
-| `Rayfin result: ***` or other masked words in the log | A value under an identifying key was also a common word | Add the word to `PLAIN_VALUES` in `scripts/report-rayfin-result.mjs` |
+| `403` "Only AppBackend artifact owner can perform this operation" | The identity deploys an app that it did not create. | Use a new `FABRIC_ITEM_NAME`. Nobody can take over the app (refer to the caution at the top of this page). |
+| `400` "Operation not supported for requested item" when you assign a different identity | Fabric does not support a change of identity for Rayfin apps. | The same repair as for the `403` error. |
+| `AADSTS700213: No matching federated identity record found` | The subject of the federated credential is not the same as the subject of the token. | Run the setup script again. It gets the subject format from GitHub. |
+| `401` or `403` during the Fabric sign-in | The tenant setting is off for the identity, or the identity has no workspace role. | Ask a Fabric administrator about the tenant setting. Run the setup script again. |
+| GitHub refuses the job: "branch is not allowed to deploy to the environment" | The branch policy of the environment has no rule for this ref. | Run the workflow from `main`. For pull requests, run the setup script again with `--allow-pull-requests`. |
+| The job waits for approval | The environment has required reviewers. | A reviewer approves the run in GitHub. |
+| "Set the ... secret" or "Set the FABRIC_ITEM_NAME variable" | The environment is not configured. | Run the setup script again. |
+| Sign-in on the hosted app fails after a deployment | The deployment removed the hosted origin from the redirect list. | Set the `APP_URL` secret and deploy again. |
+| Preflight checks stop the preview | A Rayfin check failed, for example the connector check. | Run `npx rayfin up -n` on your computer against the same workspace. It shows the check that failed. |
+| `Rayfin result: ***` or other masked words in the log | A value under an identifying key was also a common word. | Add the word to `PLAIN_VALUES` in `scripts/report-rayfin-result.mjs`. |
 
 ## Deployment record
 
-The workstation-deployed app is in a Fabric workspace the project team approved. Workspace,
-app item and hosting details aren't recorded in this repository: after a
-deployment, `rayfin up status` reports them, and `rayfin/.deployments.json`
-(git-ignored) holds them locally. The latest `rayfin up` (December 3, 2026)
-reported success for runtime, data, functions and static hosting, and
-`rayfin up status` reported the endpoints reachable.
+The app that was deployed from a workstation is in a Fabric workspace that the project team approved.
+This repository does not record the workspace, the app item or the hosting details.
+After a deployment, `rayfin up status` shows them. `rayfin/.deployments.json` keeps them on your computer. Git ignores this file.
 
-Live end-to-end verification on December 3, 2026 used CLI-backed local sign-in
-against this deployed backend as an approved administrator:
+On December 3, 2026, the last `rayfin up` from a workstation passed for runtime, data, functions and static hosting.
+`rayfin up status` showed that the endpoints were available.
 
-- create a project with two lat/long points, reload, and confirm it persisted;
-- edit it, reload, and confirm revision 2;
-- add and then remove a manager, producing revisions 3 and 4;
-- view the full change history (created, updated, manager added, manager
-  removed);
-- switch to **All projects** and see every record;
-- open the map and see all 10 points.
+On December 3, 2026, a live end-to-end test used CLI-backed sign-in against this deployed backend, as an approved administrator.
+The test did these steps:
 
-The test record is `E2E-TEST-20261203`, labelled **[TEST]**. The application
-intentionally has no delete, so it remains in the registry. The hosted URL was
-confirmed to show only its Microsoft sign-in gate when signed out. After
-Microsoft sign-in, the hosted URL loaded the registry with the Administrator
-role, the **All projects** tab and the sample-data action. Launching the app
-from inside the Fabric portal has not been exercised by automation.
+1. Created a project with two latitude and longitude points, loaded the page again, and confirmed that the project was saved.
+2. Edited the project, loaded the page again, and confirmed revision 2.
+3. Added a manager and then removed the manager. This made revisions 3 and 4.
+4. Opened the full change history: created, updated, manager added, manager removed.
+5. Selected **All projects** and saw all records.
+6. Opened the map and saw all 10 points.
 
-No fabricated workspace IDs, credentials, or endpoints are included.
-The normal application fails closed until its real runtime configuration is
-available; it does not silently substitute browser storage or sample records.
+The test record is `E2E-TEST-20261203`, with the label **[TEST]**.
+The app does not let users delete a project. Thus, the record stays in the registry.
+
+When a user was signed out, the hosted URL showed only the Microsoft sign-in gate.
+After Microsoft sign-in, the hosted URL showed the registry with the Administrator role, the **All projects** tab and the sample-data action.
+No automated test started the app from inside the Fabric portal.
+
+In December 2026, GitHub Actions also deployed a separate app as the managed identity, to the `test` environment.
+The first deployment created the app, and a second deployment updated it.
+
+This repository contains no invented workspace IDs, credentials or endpoints.
+The app does not start until its real runtime configuration is available.
+It does not use browser storage or sample records in place of the real data.

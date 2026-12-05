@@ -1,10 +1,10 @@
 # Operations guide
 
-This page tells operators how to run the project registry safely.
-It covers administrators, web-analytics retention, request limits, security headers, service targets and alerts, backup and recovery, and releases.
+This page tells operators how to operate the project registry safely.
+It gives the procedures for administrators, sample projects, the people directory, web-analytics retention, request limits, security headers, service targets and alerts, backup and recovery, and releases.
 
-Values in this page come from code.
-If a value changes, change the code first, then update this page.
+The values on this page come from the code.
+If a value changes, change the code first. Then update this page.
 
 ## Administrators
 
@@ -12,7 +12,7 @@ There are two kinds of administrator.
 
 | Kind | Where it is set | How to change it |
 | --- | --- | --- |
-| Bootstrap | `CONFIGURED_ADMIN_EMAILS` in `packages/functions/src/administrators.ts`. It is matched against the verified email in the sign-in token. | Make a pull request. A code owner must approve it (see `.github/CODEOWNERS`). Then deploy. |
+| Bootstrap | `CONFIGURED_ADMIN_EMAILS` in `packages/functions/src/administrators.ts`. The functions compare it with the verified email in the sign-in token. | Make a pull request. A code owner must approve it (refer to `.github/CODEOWNERS`). Then deploy. |
 | App-granted | The `RegistryAdministrators` table, by user ID. | An administrator opens **Administration** in the app and adds or removes the person. |
 
 Rules:
@@ -20,87 +20,115 @@ Rules:
 - Keep the bootstrap list short. Use it only to recover access. Use app-granted administrators for daily work.
 - The list is access-control configuration. It is not a secret. Do not put it in a secret store.
 - An administrator cannot remove their own access. Another administrator must do it.
-- The app can hold at most 100 app-granted administrators.
-- Each grant and removal is written to `RegistryAdministratorChanges` in the same transaction. The row has the user ID, the note, the action, the actor and the time.
-- To review changes, query `RegistryAdministratorChanges` in Fabric. Review the list each quarter and remove people who no longer need access.
+- The app can have no more than 100 app-granted administrators.
+- The app writes each grant and each removal to `RegistryAdministratorChanges` in the same transaction.
+  The row has the user ID, the note, the action, the actor and the time.
+- To examine the changes, query `RegistryAdministratorChanges` in Fabric.
+  Examine the list each quarter. Remove the people who do not need access.
 
 To add an administrator:
 
-1. Ask the person to open the registry once, so the app records their email.
-2. Open **Administration**, enter their email, add a note such as their name or role, and select **Add administrator**.
-3. If their email isn't found, or more than one account uses it, ask them to copy the **Microsoft account ID** from the menu under their name at the top right, and enter that instead.
+1. Ask the person to open the registry one time. The app then records their email.
+2. Open **Administration**.
+3. Enter the email of the person and a note, for example their name or role.
+4. Select **Add administrator**.
+5. If the app does not find the email, or if more than one account uses it, ask the person for their **Microsoft account ID**.
+   The person finds it in the menu under their name, at the top right. Enter the ID in place of the email.
 
-### Bootstrap administrators and how they are checked
+### Bootstrap administrators
 
-The three user-approved application administrators are
-`jeff.card@gov.bc.ca`, `omprakash.2.mishra@gov.bc.ca`, and
-`andrew.schwenker@gov.bc.ca`. The functions compare the host-authenticated
-Rayfin base email claim against the server-owned allowlist and verify its
-subject matches the runtime caller. They do not trust browser inputs, assign
-workspace roles, equate Entra object IDs with app subjects, or enable dynamic
-claims. These users still need normal access to open the Fabric app.
+The three approved bootstrap administrators are
+`jeff.card@gov.bc.ca`, `omprakash.2.mishra@gov.bc.ca` and `andrew.schwenker@gov.bc.ca`.
 
-There is no public "become admin" endpoint and the first registrant is not
-automatically an administrator. See
-[backend setup and integration gates](../packages/functions/BACKEND_SETUP.md).
+- The functions compare the base email claim from the host authentication with the allowlist on the server.
+- The functions also make sure that the subject of the claim is the same as the runtime caller.
+- The functions do not trust browser input. They do not assign workspace roles.
+  They do not treat an Entra object ID as an app subject, and they do not use dynamic claims.
+- These users also need normal access to open the Fabric app.
+
+There is no public "become admin" endpoint. The first user to register does not become an administrator.
+For more information, refer to [backend setup and integration gates](../packages/functions/BACKEND_SETUP.md).
 
 ## Sample projects
 
-**Add sample projects** is administrator-only and is shown only in development
-builds and builds that set `VITE_ENABLE_SAMPLE_DATA=true` (the browser-test build
-does, through `packages/frontend/.env.e2e`). Hiding the button does not remove the
-`registrySeedSamples` function, which administrators can still call directly. It writes real database records
-and creation history owned by the invoking administrator, skips existing
-`SAMPLE-BC-001` through `SAMPLE-BC-005` references, and never overwrites existing
-records. A failed batch may have committed earlier sample projects; rerun safely
-to finish. Samples are explicitly fictional and use approximate community
-locations, not proposed sites or actual permit records.
+Only administrators can use **Add sample projects**.
+The app shows the button only in development builds and in builds that set `VITE_ENABLE_SAMPLE_DATA=true`.
+The browser-test build sets it, in `packages/frontend/.env.e2e`.
+
+- When the button is hidden, the `registrySeedSamples` function is still available. Administrators can call it directly.
+- The function writes real database records and their creation history. The administrator who calls it is the owner.
+- The function does not add a sample if its reference (`SAMPLE-BC-001` to `SAMPLE-BC-005`) exists.
+  It does not overwrite a record.
+- If a batch fails, some sample projects can be saved. Run the function again to add the rest. This is safe.
+- The samples are fictional. They use approximate community locations. They are not proposed sites or real permit records.
 
 ## People directory
 
-`RegistryUsers` maps each account ID to the verified email from that person's sign-in. A row is written or refreshed each time someone opens the app, so the app can show emails instead of account IDs and resolve an email when an owner or administrator adds someone. People who haven't opened the app have no row and are shown by account ID. An email used by more than one account is refused when adding someone; enter the account ID instead. Each person can read only their own row through the data API.
+`RegistryUsers` connects each account ID to the verified email from the sign-in of that person.
+
+- The app writes or updates the row each time that the person opens the app.
+  Thus, the app can show emails, not account IDs. It can also find a person by email when an owner or an administrator adds that person.
+- A person who did not open the app has no row. The app shows that person by account ID.
+- If more than one account uses an email, the app refuses that email. Enter the account ID.
+- Through the Data API, each person can read only their own row.
 
 ## Web analytics: retention and deletion
 
-`WebAnalyticsEvents` stores page views, time on page and clicks.
-Each row has the user's ID, email and name.
+`WebAnalyticsEvents` keeps page views, time on page and clicks.
+Each row has the ID, the email and the name of the user.
 
 | Control | Value | Where it is set |
 | --- | --- | --- |
 | Retention period | 180 days after `receivedAt` | `ANALYTICS_RETENTION_DAYS` in `packages/functions/src/analytics.ts` and `packages/shared/src/index.ts` |
-| Rows deleted per call | 5,000 | `ANALYTICS_DELETE_BATCH` in `packages/functions/src/analytics.ts` |
-| Who can read rows through the app's data API | Each user, their own rows only | Row policy on `WebAnalyticsEvent` |
+| Rows deleted in each call | 5,000 | `ANALYTICS_DELETE_BATCH` in `packages/functions/src/analytics.ts` |
+| Who can read rows through the Data API of the app | Each user, their own rows only | Row policy on `WebAnalyticsEvent` |
 | Who can delete rows | Administrators, through the functions below | `analyticsPurgeExpired`, `analyticsDeleteUser` |
-| Deletion log | One row per deletion, written in the same transaction | `WebAnalyticsDeletions` (`scope` is `retention` or `user`) |
+| Deletion log | One row for each deletion, in the same transaction | `WebAnalyticsDeletions` (`scope` is `retention` or `user`) |
 
-Signed-in users see a short notice in their account menu that pages viewed and clicks are recorded and kept for 180 days.
-That notice states what the app does; it is not a formal privacy collection notice. Confirm the approved notice and privacy impact assessment before production use.
+The account menu of each signed-in user shows a short notice.
+The notice tells the user that the app records the pages viewed and the clicks, and keeps them for 180 days.
+The notice tells what the app does. It is not a formal privacy collection notice.
+Before production use, confirm the approved notice and the privacy impact assessment.
 
-Rayfin 2.1.0 functions have no scheduled trigger, so the app applies the retention period whenever an administrator opens **Administration**.
-Each visit deletes expired rows in bounded batches and shows the result. Retention therefore depends on an administrator opening that page:
+### Apply the retention period
 
-1. Open **Administration** at least once a month.
-2. Check the **Apply the retention period** status under **Web analytics data**.
-3. If it says more expired records remain, select **Delete expired analytics**.
+Rayfin 2.1.0 functions have no scheduled trigger.
+Thus, the app applies the retention period each time an administrator opens **Administration**.
+Each visit deletes the expired rows in batches of a limited size and shows the result.
+The retention period works only if an administrator opens that page.
 
-Retention batches that delete nothing are not logged. Every other deletion is.
+1. Open **Administration** one time each month, or more frequently.
+2. Under **Web analytics data**, examine the status of **Apply the retention period**.
+3. If the status tells you that more expired records remain, select **Delete expired analytics**.
 
-To delete one person's analytics (for a deletion request):
+The app does not log a retention batch that deletes no rows. It logs all other deletions.
 
-1. Get the person's email, or their user ID if they haven't opened the app since emails were recorded.
-2. Open **Administration**. Under **Delete one person's analytics**, enter the email or ID and confirm.
-3. The deletion, including the user ID and the number of rows, is recorded in `WebAnalyticsDeletions`. Record the request itself in your request log.
+### Delete the analytics of one person
 
-This does not change projects or their history.
+Use this procedure for a deletion request.
 
-To change the retention period, change both constants, run `npm test`, and deploy.
-The new period applies the next time the purge runs.
+1. Get the email of the person.
+   If the person did not open the app after the app started to record emails, get their user ID.
+2. Open **Administration**.
+3. Under **Delete one person's analytics**, enter the email or the ID, and confirm.
+4. The app records the deletion in `WebAnalyticsDeletions`, with the user ID and the number of rows.
+   Record the request in your request log.
+
+This procedure does not change projects or their history.
+
+### Change the retention period
+
+1. Change the two constants.
+2. Run `npm test`.
+3. Deploy.
+
+The new period applies the next time that the purge runs.
 
 ## Request limits
 
-The functions limit each signed-in user over a sliding 60-second window.
-The database counts the rows, so the limits apply across every function instance.
-Each write takes a lock for its user before it counts, so parallel requests cannot pass the same count.
+The functions limit each signed-in user in a sliding window of 60 seconds.
+The database counts the rows. Thus, the limits apply to all function instances.
+Each write locks the rows of its user before it counts. Thus, parallel requests cannot use the same count.
 
 | Limit | Value | Counted from |
 | --- | --- | --- |
@@ -109,102 +137,141 @@ Each write takes a lock for its user before it counts, so parallel requests cann
 | Administrator changes | 20 | `RegistryAdministratorChanges.actorId` |
 | Server address checks (BC Address Geocoder) | 100 | `RegistryRateEvents` (`kind` = `geocoder`) |
 
-`RegistryRateEvents` is a small counter table. Each check first deletes that user's rows older than the window, so it holds only recent activity and a count never scans the large analytics table.
+`RegistryRateEvents` is a small counter table.
+Each check first deletes the rows of that user that are older than the window.
+Thus, the table has only recent activity, and a count does not scan the large analytics table.
 
-Over a limit, the function returns `rate_limited` and saves nothing.
-The function log line has `"outcome":"rate_limited"` at warning level.
+If a user goes above a limit, the function returns `rate_limited` and does not save.
+The function log line has `"outcome":"rate_limited"` at the warning level.
 
 Address checks:
 
 - The server checks addresses with the BC Address Geocoder only during project writes, and only for new or changed addresses.
-- Each check is reserved, and committed, before the geocoder is called, so a save that then fails (an unclean address or a duplicate project ID) still counts against the limit.
-- In the browser, each page allows 10 address lookups per minute and reuses answers for 10 minutes (`GEOCODER_CLIENT_LIMITS` in `packages/frontend/src/lib/geocoder.ts`).
+- The server reserves and commits each check before it calls the geocoder.
+  Thus, a check counts against the limit also when the save fails, for example for an unclean address or a duplicate project ID.
+- In the browser, each page can do 10 address lookups each minute. It uses the same answers again for 10 minutes
+  (`GEOCODER_CLIENT_LIMITS` in `packages/frontend/src/lib/geocoder.ts`).
 
-Fabric also applies its own platform limits and can return HTTP 429.
-Verify the current Fabric capacity limits for the workspace before a large rollout.
-To change an app limit, change `RATE_LIMITS` in `packages/functions/src/rate-limits.ts` and `packages/shared/src/index.ts`, then run `npm run openapi` to update the API documentation.
+Fabric also has its own platform limits and can return HTTP 429.
+Before a large rollout, make sure that you know the current Fabric capacity limits for the workspace.
+
+To change an app limit:
+
+1. Change `RATE_LIMITS` in `packages/functions/src/rate-limits.ts` and `packages/shared/src/index.ts`.
+2. Run `npm run openapi` to update the API documentation.
 
 ### Database indexes
 
-Rayfin 2.1.0 data decorators cannot declare indexes, so the tables have only their primary keys and unique constraints.
-The project, revision and administrator tables grow slowly and are fine at current volumes.
-`WebAnalyticsEvents` grows fastest; only the retention purge and per-person deletion scan it.
-If those become slow, ask a database operator to add nonclustered indexes on `WebAnalyticsEvents (receivedAt)`, `WebAnalyticsEvents (owner_id)`, `RegistryRevisions (project_id, version)` and `RegistryRevisions (actorId, occurredAt)`.
-Keep a record of them, because a schema redeploy does not know about them.
+Rayfin 2.1.0 data decorators cannot declare indexes.
+Thus, the tables have only their primary keys and unique constraints.
+
+- The project, revision and administrator tables increase slowly. Their performance is satisfactory at the current volumes.
+- `WebAnalyticsEvents` increases fastest. Only the retention purge and the deletion for one person scan it.
+
+If these operations become slow, ask a database operator to add nonclustered indexes on:
+
+- `WebAnalyticsEvents (receivedAt)`;
+- `WebAnalyticsEvents (owner_id)`;
+- `RegistryRevisions (project_id, version)`;
+- `RegistryRevisions (actorId, occurredAt)`.
+
+Keep a record of these indexes. A schema deployment does not know about them.
 
 ## Security headers
 
 Fabric static hosting sets the HTTP response headers. The repository cannot set them.
-The build adds what it can as `<meta>` tags:
+The build adds the headers that it can as `<meta>` tags:
 
-- A Content Security Policy (`packages/frontend/src/lib/content-security-policy.ts`). It allows scripts only from the app and the hashed theme script. It allows connections only to the Rayfin backend, Fabric sign-in, Application Insights and the BC Address Geocoder. It allows map tiles only from the Province of B.C. basemap (`maps.gov.bc.ca`).
+- A Content Security Policy (`packages/frontend/src/lib/content-security-policy.ts`):
+  - scripts only from the app and the hashed theme script;
+  - connections only to the Rayfin backend, Fabric sign-in, Application Insights and the BC Address Geocoder;
+  - map tiles only from the Province of B.C. basemap (`maps.gov.bc.ca`).
 - `Referrer-Policy: strict-origin-when-cross-origin`.
 
-The browser tests fail if any page causes a policy violation or contacts an unexpected service.
+The browser tests fail if a page causes a policy violation or connects to an unexpected service.
 
 A `<meta>` policy cannot set `frame-ancestors`, HSTS, `X-Content-Type-Options` or `Permissions-Policy`.
-Check what the host sends after each deployment:
+After each deployment, examine the headers that the host sends:
 
 ```bash
 npm run security:headers -- <hosted app URL>
 ```
 
-`rayfin up status` reports the hosted app URL. It isn't recorded in this repository.
+`rayfin up status` gives the hosted app URL. This repository does not record it.
 
-The check fails (with `--strict`) when HSTS, `X-Content-Type-Options` or a Content Security Policy is missing.
-It warns about framing, referrer and permissions policies.
-If a header is missing, raise it with the Fabric platform team.
+- With `--strict`, the check fails if HSTS, `X-Content-Type-Options` or a Content Security Policy is missing.
+- The check shows warnings about framing, referrer and permissions policies.
+- If a header is missing, tell the Fabric platform team.
 
-If a new feature calls another service, add its origin to `CSP_SOURCES`, then run the browser tests.
-In an emergency, build with `RAYFIN_CSP=off` to remove the policy. Fix the policy and rebuild as soon as possible.
+If a new feature calls another service, add its origin to `CSP_SOURCES`. Then run the browser tests.
 
-After each deployment, also test sign-in inside the Fabric portal, in a standalone browser, the map and **Find address**.
-Open the browser console and check that there are no Content Security Policy errors.
+> [!CAUTION]
+> In an emergency, you can build with `RAYFIN_CSP=off` to remove the policy.
+> This removes a security control. Correct the policy and build again as soon as possible.
+
+After each deployment, also do these tests:
+
+1. Sign in inside the Fabric portal.
+2. Sign in in a standalone browser.
+3. Open the map.
+4. Use **Find address**.
+5. Open the browser console. Make sure that there are no Content Security Policy errors.
 
 ## Service targets and alerts
 
-Telemetry goes to Application Insights. See [Viewing telemetry in Fabric](VIEWING_TELEMETRY_IN_FABRIC.md) for how to query it.
+Telemetry goes to Application Insights. For the queries, refer to [Viewing telemetry in Fabric](VIEWING_TELEMETRY_IN_FABRIC.md).
 These targets are a starting point. The service owner must approve them.
 
 | Target | Objective | Measured from |
 | --- | --- | --- |
 | Availability | 99.5% of function calls each month do not return `unavailable` | `traces`, `registry.function` lines |
 | Latency | 95% of function calls finish in less than 2 seconds | `durationMs` on `registry.function` lines |
-| Browser errors | Fewer than 1% of page views have an unhandled error | `customEvents` `app.unhandled_error` and `pageViews` |
+| Browser errors | Less than 1% of page views have an unhandled error | `customEvents` `app.unhandled_error` and `pageViews` |
 
-Create these alert rules on the Application Insights resource. Send them to the on-call action group.
+Make these alert rules on the Application Insights resource. Send them to the on-call action group.
 
 | Alert | Query | Condition | Severity |
 | --- | --- | --- | --- |
 | Function failures | `traces \| where message has '"event":"registry.function"' \| extend d = parse_json(message) \| where tostring(d.outcome) == "unavailable"` | More than 5 in 15 minutes | 2 |
-| Slow functions | `traces \| where message has '"event":"registry.function"' \| extend d = parse_json(message) \| summarize p95 = percentile(todouble(d.durationMs), 95)` | p95 above 2000 ms for 30 minutes | 3 |
-| Rate limiting | `traces \| where message has '"outcome":"rate_limited"'` | More than 20 in 15 minutes | 3 |
+| Slow functions | `traces \| where message has '"event":"registry.function"' \| extend d = parse_json(message) \| summarize p95 = percentile(todouble(d.durationMs), 95)` | p95 more than 2000 ms for 30 minutes | 3 |
+| Rate limits | `traces \| where message has '"outcome":"rate_limited"'` | More than 20 in 15 minutes | 3 |
 | Browser errors | `customEvents \| where name == "app.unhandled_error"` | More than 10 in 15 minutes | 3 |
 | No traffic | `traces \| where message has '"event":"registry.function"'` | 0 in 60 minutes during business hours | 2 |
 
-When an alert fires:
+When an alert starts:
 
-1. Open the query in Application Insights and find the `operation` and `outcome` values.
-2. For `unavailable`, read the `detail` field. It has only the SQL error number or service code.
-3. For database errors, check the Fabric workspace and SQL database health. For geocoder errors, check the BC Address Geocoder status.
-4. For many `rate_limited` results from one user, check for a script or a stuck browser tab. Contact the user.
-5. Record the incident, the cause and the fix.
+1. Open the query in Application Insights. Find the `operation` and `outcome` values.
+2. For `unavailable`, read the `detail` field. It has only the SQL error number or the service code.
+3. For database errors, examine the health of the Fabric workspace and the SQL database.
+   For geocoder errors, examine the status of the BC Address Geocoder.
+4. If one user has many `rate_limited` results, look for a script or a browser tab that does not stop. Speak to the user.
+5. Record the incident, the cause and the repair.
 
 ## Backup and recovery
 
 The app data is in the Fabric SQL database: projects, revisions, administrators, administrator changes and web analytics.
-Revisions hold a full snapshot of each project after each change. You can rebuild a project from its latest revision.
+Each revision has a full snapshot of the project after the change. You can build a project again from its latest revision.
 
 Before production, the service owner must:
 
-1. Confirm the Fabric SQL database backup and point-in-time restore settings for the workspace, and the retention period.
-2. Restore a copy of the database to a test workspace. Check that the row counts and the latest revisions match.
-3. Record the recovery point objective, the recovery time objective, the restore steps and the test date outside this repository.
-4. Repeat the restore test each year and after a major Fabric change.
+1. Confirm the backup and point-in-time restore settings of the Fabric SQL database for the workspace, and the retention period.
+2. Restore a copy of the database to a test workspace. Make sure that the row counts and the latest revisions are the same.
+3. Record these items outside this repository: the recovery point objective, the recovery time objective, the restore steps and the test date.
+4. Do the restore test again each year and after a major Fabric change.
 
 ## Releases
 
-- Every pull request runs `.github/workflows/ci.yml`: typecheck, lint, unit tests, the API contract check, a production build, and the browser and accessibility tests.
-- Deployments run either from a workstation with `npx rayfin up` (preview first with `npx rayfin up -n`), or from GitHub Actions with `.github/workflows/deploy.yml`, which signs in as a user-assigned managed identity through OIDC with no stored secret and has a `preview` mode that changes nothing. Pull requests also run a preview against the `test` environment (`.github/workflows/deploy-preview.yml`). `scripts/setup-deploy-identity.sh` does the one-time setup. See [DEPLOYMENT.md](DEPLOYMENT.md).
-- **A Rayfin app created by a user can never be taken over by a managed identity.** Only the identity that created an app can deploy to it, so the workstation and GitHub Actions paths each deploy their own app. Don't delete and recreate the deploy identity: a new identity doesn't own the apps the old one created.
-- Changes to administrators, request limits, the API version and the data model need a code owner's review (`.github/CODEOWNERS`).
+- Each pull request runs `.github/workflows/ci.yml`: typecheck, lint, unit tests, the API contract check, a production build, and the browser and accessibility tests.
+- There are two ways to deploy. For the procedures, refer to [DEPLOYMENT.md](DEPLOYMENT.md).
+  - From a workstation, with `npx rayfin up`. Do a preview first with `npx rayfin up -n`.
+  - From GitHub Actions, with `.github/workflows/deploy.yml`.
+    It signs in as a user-assigned managed identity through OIDC, with no stored secret.
+    Its `preview` mode does not change Fabric.
+- Each pull request also runs a preview against the `test` environment (`.github/workflows/deploy-preview.yml`).
+- `scripts/setup-deploy-identity.sh` does the one-time setup for GitHub Actions.
+- Changes to administrators, request limits, the API version and the data model need a review by a code owner (`.github/CODEOWNERS`).
+
+> [!WARNING]
+> **A managed identity can NEVER take over a Rayfin app that a user created.**
+> Only the identity that created an app can deploy to it. Thus, the workstation and GitHub Actions each deploy their own app.
+> Do not delete the deploy identity and make it again. A new identity is not the owner of the apps that the old identity created.
