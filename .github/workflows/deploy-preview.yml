@@ -1,0 +1,105 @@
+name: Deploy preview
+
+# On every pull request that changes the app, signs in to Fabric as the deploy
+# managed identity through the `test` environment and runs `rayfin up
+# --dry-run`. It shows whether the change would deploy, and changes nothing.
+#
+# Not a required check: it waits for a reviewer of the `test` environment to
+# approve each run. That approval is the security gate. Pull request code runs
+# with a Fabric token for the test workspace, and a pull request can edit this
+# workflow, so approve only after reading the change. Setup for the identity
+# and the environment: scripts/setup-deploy-identity.sh, and the notes at the
+# top of docs/examples/deploy-workflow.yml. The `test` environment must allow
+# `refs/pull/*/merge` (the ref a pull_request run has) besides `main`.
+on:
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'rayfin/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'scripts/report-rayfin-result.mjs'
+      - '.github/workflows/deploy-preview.yml'
+
+# Least privilege: nothing by default; the preview job asks only for what it needs.
+permissions: {}
+
+# A newer push to the same pull request replaces a waiting or running preview.
+concurrency:
+  group: deploy-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# `shell: bash` runs every step with `-e -o pipefail`.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  preview:
+    name: Rayfin preview (test)
+    # Forks get no OIDC token and no environment variables, and bot pull
+    # requests (dependency updates) would queue an approval on every update.
+    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: test
+    permissions:
+      contents: read
+      id-token: write
+    # Values reach the shell only through `env:`, never interpolated into a script.
+    env:
+      FABRIC_WORKSPACE_ID: ${{ vars.FABRIC_WORKSPACE_ID }}
+      FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME || 'permit-rayfin-app' }}
+      RAYFIN_TOKEN_RESOURCE: ${{ vars.RAYFIN_TOKEN_RESOURCE || 'https://api.fabric.microsoft.com' }}
+      RAYFIN_TELEMETRY_ENV: github-actions
+    steps:
+      # Logs of a public repository are public, and environment variables aren't
+      # masked automatically, so mask the identifiers before anything can print them.
+      - name: Mask deployment identifiers in the log
+        env:
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set -euo pipefail
+          : "${FABRIC_WORKSPACE_ID:?Set the FABRIC_WORKSPACE_ID variable on the test environment.}"
+          for value in "$FABRIC_WORKSPACE_ID" "$AZURE_TENANT_ID" "$AZURE_CLIENT_ID" "$APP_URL"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: npm
+      - run: npm ci
+
+      # Third-party action: pinned to the commit of release v3.1.0, so a moved tag can't change it.
+      # Federated (OIDC) sign-in as the managed identity; never add a client secret.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # The token stays inside this step. Rayfin's JSON output names the item,
+      # API URL, publishable key and hosting URL, so it goes to a file and only
+      # its status is printed.
+      - name: Preview the deployment
+        run: |
+          set -euo pipefail
+          RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
+          echo "::add-mask::$RAYFIN_TOKEN"
+          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
+          status=0
+          npx rayfin up --dry-run --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --json > preview-result.json || status=$?
+          node scripts/report-rayfin-result.mjs preview-result.json dry-run
+          exit "$status"
+
+      - name: Remove Rayfin output and sign out of Azure
+        if: ${{ always() }}
+        run: |
+          rm -f preview-result.json
+          az logout || true

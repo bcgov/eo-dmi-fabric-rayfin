@@ -87,6 +87,9 @@ Options:
       --item-name <name>        Sets FABRIC_ITEM_NAME (default in the workflow:
                                 the project ID in rayfin/rayfin.yml)
       --app-url <url>           Sets APP_URL for the post-deploy header report
+      --allow-pull-requests     Also let pull request runs (refs/pull/*/merge) use
+                                the environment, for .github/workflows/deploy-preview.yml;
+                                its required reviewers still approve every run
       --skip-github             Don't create the GitHub environment or variables
       --dry-run                 Show what would change, change nothing
   -h, --help                    Show this help
@@ -96,7 +99,7 @@ EOF
 # --- Arguments ---------------------------------------------------------------
 RESOURCE_GROUP=''; IDENTITY_NAME=''; ENVIRONMENT=''; WORKSPACE_ID=''
 SUBSCRIPTION_ID=''; GITHUB_REPO='bcgov/eo-dmi-fabric-rayfin'; WORKSPACE_ROLE='Contributor'
-FABRIC_GROUP=''; ITEM_NAME=''; APP_URL=''; SKIP_GITHUB=false; DRY_RUN=false
+FABRIC_GROUP=''; ITEM_NAME=''; APP_URL=''; SKIP_GITHUB=false; DRY_RUN=false; ALLOW_PULL_REQUESTS=false
 REVIEWERS=()
 
 need_value() { [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || die "$1 needs a value."; }
@@ -113,6 +116,7 @@ while [[ $# -gt 0 ]]; do
     --reviewer)           need_value "$@"; REVIEWERS+=("$2"); shift 2 ;;
     --item-name)          need_value "$@"; ITEM_NAME="$2"; shift 2 ;;
     --app-url)            need_value "$@"; APP_URL="$2"; shift 2 ;;
+    --allow-pull-requests) ALLOW_PULL_REQUESTS=true; shift ;;
     --skip-github)        SKIP_GITHUB=true; shift ;;
     --dry-run)            DRY_RUN=true; shift ;;
     -h|--help)            usage; exit 0 ;;
@@ -305,21 +309,26 @@ configure_github() {
     reviewers_json+="${reviewers_json:+,}{\"type\":\"User\",\"id\":${id}}"
   done
 
-  # Required reviewers, and deployments only from branches matching a policy (main, below).
+  # Required reviewers, and deployments only from refs matching a policy (below).
   change "Creating or updating GitHub environment '$ENVIRONMENT' (reviewers: ${REVIEWERS[*]})" \
     gh api --method PUT "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}" --silent --input - <<EOF
 {"wait_timer":0,"prevent_self_review":false,"reviewers":[${reviewers_json}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
 
-  local policies
+  # A pull_request run's ref is refs/pull/<number>/merge, which `main` doesn't match.
+  local policies pattern
+  local patterns=(main)
+  [[ "$ALLOW_PULL_REQUESTS" == true ]] && patterns+=('refs/pull/*/merge')
   policies="$(gh api "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}/deployment-branch-policies" --jq '.branch_policies[].name' 2>/dev/null || true)"
-  if grep -qx 'main' <<<"$policies"; then
-    log_success "Environment '$ENVIRONMENT' already deploys only from main."
-  else
-    change "Allowing deployments to '$ENVIRONMENT' only from main" \
-      gh api --method POST "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}/deployment-branch-policies" \
-        -f name=main -f type=branch --silent
-  fi
+  for pattern in "${patterns[@]}"; do
+    if grep -qxF "$pattern" <<<"$policies"; then
+      log_success "Environment '$ENVIRONMENT' already allows $pattern."
+    else
+      change "Allowing '$ENVIRONMENT' to be used from $pattern" \
+        gh api --method POST "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}/deployment-branch-policies" \
+          -f "name=${pattern}" -f type=branch --silent
+    fi
+  done
 
   set_variable AZURE_CLIENT_ID "$CLIENT_ID"
   set_variable AZURE_TENANT_ID "$TENANT_ID"
