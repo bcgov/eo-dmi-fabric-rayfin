@@ -34,6 +34,11 @@ on:
         required: false
         default: false
         type: boolean
+      skip_connector_check:
+        description: With allow_takeover, skip Rayfin's check that the new identity can reach the app's connected items (for when Fabric can't run it; see docs/DEPLOYMENT.md)
+        required: false
+        default: false
+        type: boolean
 
 # Least privilege: nothing by default. Each job asks only for what it needs, so
 # the reusable CI gates never receive the OIDC token permission.
@@ -141,6 +146,7 @@ jobs:
         if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
           ALLOW_TAKEOVER: ${{ inputs.allow_takeover || github.event_name == 'pull_request' }}
+          SKIP_CONNECTOR_CHECK: ${{ inputs.skip_connector_check || github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
           RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
@@ -152,6 +158,9 @@ jobs:
           if [[ "$ALLOW_TAKEOVER" == "true" ]]; then
             export RAYFIN_FEATURE_FLAGS="${RAYFIN_FEATURE_FLAGS:+$RAYFIN_FEATURE_FLAGS,}identity-takeover"
             args+=(--allow-takeover)
+            if [[ "$SKIP_CONNECTOR_CHECK" == "true" ]]; then
+              args+=(--skip-connector-check)
+            fi
           fi
           status=0
           npx rayfin up "${args[@]}" > deploy-result.json || status=$?
