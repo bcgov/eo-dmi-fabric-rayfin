@@ -3,20 +3,28 @@
 # Deploy identity setup for GitHub Actions -> Microsoft Fabric (Rayfin)
 # =============================================================================
 #
-# Sets up everything docs/examples/deploy-workflow.yml needs to deploy this app
-# from GitHub Actions without a stored secret, for one GitHub environment:
+# Sets up everything .github/workflows/deploy.yml and deploy-preview.yml need to
+# deploy this app from GitHub Actions without a stored secret, for one GitHub
+# environment (docs/DEPLOYMENT.md explains the whole flow):
 #
 #   1. A user-assigned managed identity in an Azure resource group you choose.
 #      It gets no Azure role assignments; it only talks to Fabric.
-#   2. A federated credential that trusts GitHub's OIDC tokens for
-#      repo:<owner>/<repo>:environment:<environment>, and nothing else.
+#   2. A federated credential that trusts GitHub's OIDC tokens for that
+#      repository's environment, and nothing else. The subject format is read
+#      from GitHub (bcgov repositories use immutable, ID-based subjects).
 #   3. Optional: membership of the security group that the Fabric tenant
 #      setting "Service principals can call Fabric public APIs" is scoped to.
 #   4. A role for the identity in the target Fabric workspace (Contributor by
 #      default), through the Fabric REST API.
-#   5. Optional, on by default: the GitHub environment, with required
-#      reviewers, deployments only from `main`, and the environment secrets
-#      the workflow reads.
+#   5. Optional, on by default: the GitHub environment, its required
+#      reviewers (kept as they are unless you pass --reviewer), deployments
+#      only from `main` (and pull requests with --allow-pull-requests), and the
+#      secrets and variables the workflows read.
+#
+# IMPORTANT: only the identity that CREATES a Rayfin app can deploy to it, and
+# Fabric can't move a Rayfin app to another identity. Point --item-name at a
+# new app name: the identity's first deployment creates that app. An app a
+# person created from a workstation can never be deployed by this identity.
 #
 # Every step checks what already exists first, so the script can be re-run
 # after fixing a failure. Run it once per environment (test, production).
@@ -42,9 +50,10 @@
 #   scripts/setup-deploy-identity.sh -g my-rg -n rayfin-deploy-test \
 #     -e test -w <fabric-workspace-id> --dry-run
 #
-#   # Set it up, adding the identity to the Fabric service principal group
+#   # Set it up for a new app the identity will create, previews on pull requests
 #   scripts/setup-deploy-identity.sh -g my-rg -n rayfin-deploy-test \
-#     -e test -w <fabric-workspace-id> --fabric-group "<group name or object ID>"
+#     -e test -w <fabric-workspace-id> --item-name <new-app-name> \
+#     --allow-pull-requests
 #
 #   # Production, with two required reviewers
 #   scripts/setup-deploy-identity.sh -g my-rg -n rayfin-deploy-prod \
@@ -83,13 +92,16 @@ Options:
                                 "Service principals can call Fabric public APIs"; the
                                 identity is added to it (you must own the group)
       --reviewer <login>        Required reviewer for the GitHub environment;
-                                repeatable (default: you)
-      --item-name <name>        Sets FABRIC_ITEM_NAME (default in the workflow:
-                                the project ID in rayfin/rayfin.yml)
-      --app-url <url>           Sets APP_URL for the post-deploy header report
+                                repeatable. Default: keep the environment's
+                                current reviewers, or you for a new environment
+      --item-name <name>        Sets FABRIC_ITEM_NAME, the app the workflows
+                                deploy. Use a name the identity creates on its
+                                first deployment (see IMPORTANT above)
+      --app-url <url>           Sets APP_URL, the hosted app's address, after the
+                                first deployment (keeps its sign-in origin and
+                                drives the header report)
       --allow-pull-requests     Also let pull request runs (refs/pull/*/merge) use
-                                the environment, for .github/workflows/deploy-preview.yml;
-                                its required reviewers still approve every run
+                                the environment, for .github/workflows/deploy-preview.yml
       --skip-github             Don't create the GitHub environment or its secrets
       --dry-run                 Show what would change, change nothing
   -h, --help                    Show this help
@@ -303,17 +315,26 @@ configure_github() {
     log_warning "Skipped GitHub. Create environment '$ENVIRONMENT' with required reviewers and set its secrets by hand (listed below)."
     return
   fi
-  if [[ ${#REVIEWERS[@]} -eq 0 ]]; then
-    REVIEWERS=("$(gh api user --jq .login)")
+  local reviewers_json='' reviewers_label login id
+  local environment_api="repos/${GITHUB_REPO}/environments/${ENVIRONMENT}"
+  if [[ ${#REVIEWERS[@]} -gt 0 ]]; then
+    for login in "${REVIEWERS[@]}"; do
+      id="$(gh api "users/${login}" --jq .id 2>/dev/null)" || die "GitHub user '$login' not found."
+      reviewers_json+="${reviewers_json:+,}{\"type\":\"User\",\"id\":${id}}"
+    done
+    reviewers_label="${REVIEWERS[*]}"
+  elif gh api "$environment_api" --silent 2>/dev/null; then
+    # Keep whatever reviewers the environment has now, including none.
+    reviewers_json="$(gh api "$environment_api" --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[] | {type, id: .reviewer.id} | tojson] | join(",")')"
+    reviewers_label="$(gh api "$environment_api" --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[] | (.reviewer.login // .reviewer.name)] | if length == 0 then "none, kept as is" else join(" ") + ", kept as is" end')"
+  else
+    login="$(gh api user --jq .login)"
+    reviewers_json="{\"type\":\"User\",\"id\":$(gh api user --jq .id)}"
+    reviewers_label="$login (new environment)"
   fi
-  local reviewers_json='' login id
-  for login in "${REVIEWERS[@]}"; do
-    id="$(gh api "users/${login}" --jq .id 2>/dev/null)" || die "GitHub user '$login' not found."
-    reviewers_json+="${reviewers_json:+,}{\"type\":\"User\",\"id\":${id}}"
-  done
 
   # Required reviewers, and deployments only from refs matching a policy (below).
-  change "Creating or updating GitHub environment '$ENVIRONMENT' (reviewers: ${REVIEWERS[*]})" \
+  change "Creating or updating GitHub environment '$ENVIRONMENT' (reviewers: ${reviewers_label})" \
     gh api --method PUT "repos/${GITHUB_REPO}/environments/${ENVIRONMENT}" --silent --input - <<EOF
 {"wait_timer":0,"prevent_self_review":false,"reviewers":[${reviewers_json}],"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}
 EOF
@@ -339,7 +360,11 @@ EOF
   set_secret AZURE_TENANT_ID "$TENANT_ID"
   set_secret FABRIC_WORKSPACE_ID "$WORKSPACE_ID"
   [[ -n "$APP_URL" ]] && set_secret APP_URL "$APP_URL"
-  [[ -n "$ITEM_NAME" ]] && set_variable FABRIC_ITEM_NAME "$ITEM_NAME"
+  if [[ -n "$ITEM_NAME" ]]; then
+    set_variable FABRIC_ITEM_NAME "$ITEM_NAME"
+  elif ! gh variable list --env "$ENVIRONMENT" --repo "$GITHUB_REPO" --json name --jq '.[].name' 2>/dev/null | grep -qx FABRIC_ITEM_NAME; then
+    log_warning "No --item-name given and environment '$ENVIRONMENT' has no FABRIC_ITEM_NAME; the workflows stop until it's set."
+  fi
 
   # Earlier versions of this script stored the identifiers as variables.
   local existing name
@@ -383,13 +408,14 @@ GitHub environment '$ENVIRONMENT' secrets:
 and variable:
   FABRIC_ITEM_NAME     $ITEM_NAME}
 
-Still to do:
-  1. Confirm with a Fabric administrator that "Service principals can call
-     Fabric public APIs" is on for the whole organization or for a security
-     group containing this identity$( [[ -n "$FABRIC_GROUP" ]] && echo " ('$FABRIC_GROUP')" ). It may already be.
-  2. Move docs/examples/deploy-workflow.yml to .github/workflows/deploy.yml.
-  3. Run the Deploy workflow with environment '$ENVIRONMENT' and mode 'preview'.
-  4. Then deploy once with allow_takeover ticked; later runs leave it off.
+Next (docs/DEPLOYMENT.md):
+  1. If a preview fails with 401 or 403, ask a Fabric administrator whether
+     "Service principals can call Fabric public APIs" is on for a group that
+     contains this identity$( [[ -n "$FABRIC_GROUP" ]] && echo " ('$FABRIC_GROUP')" ).
+  2. Run the Deploy workflow with environment '$ENVIRONMENT', mode 'preview',
+     then mode 'deploy'. The first deployment creates the app as this identity.
+  3. Set the APP_URL secret to the new app's hosted address (re-run this
+     script with --app-url), so later deployments keep its sign-in origin.
 EOF
 }
 

@@ -3,12 +3,6 @@
   "extends": [
     "github>bcgov/renovate-config#v1.1.0"
   ],
-  "github-actions": {
-    "description": "Also keep the action pins in the inactive example workflow current. These patterns add to the default .github/workflows patterns.",
-    "managerFilePatterns": [
-      "/^docs/examples/[^/]+\\.ya?ml$/"
-    ]
-  },
   "packageRules": [
     {
       "description": "Major updates need a person to review them; the bcgov preset automerges every update type.",

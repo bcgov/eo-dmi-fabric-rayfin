@@ -24,7 +24,7 @@ On the date of this assessment, upstream `main` held only `.gitignore`, `LICENSE
 | Where | What changed in this assessment |
 | --- | --- |
 | **Applied on GitHub now** | The squash-only merge method, branch auto-delete, "always suggest updating" and squash-commit title and body from the PR. Workflows can no longer approve pull requests. The `main` ruleset (id `28790135`, including required signed commits), CodeQL default setup switched to the `extended` query suite, and the `security` label. |
-| **Local only, not pushed** | CI changes, aligned with the bcgov `github-actions` patterns:<br>• the fork gate, coverage gates, production `npm audit` and the `Results` aggregator;<br>• `bash` with `pipefail` for every step, and actions on their current majors with credentials not persisted;<br>• in the inactive deploy example, `azure/login` re-pinned to the v3.1.0 commit and variables passed through `env:`. Also: `renovate.json`; the vulnerability SLAs in `SECURITY.md`; `.github/ISSUE_TEMPLATE/`; `noUncheckedIndexedAccess` with the code fixes it needed; lint failing on warnings; the `@vitest/coverage-v8` dev dependency; the README update. |
+| **Local only, not pushed** | CI changes, aligned with the bcgov `github-actions` patterns:<br>• the fork gate, coverage gates, production `npm audit` and the `Results` aggregator;<br>• `bash` with `pipefail` for every step, and actions on their current majors with credentials not persisted;<br>• in the deploy workflow (then an inactive example, now `.github/workflows/deploy.yml`), `azure/login` re-pinned to the v3.1.0 commit and variables passed through `env:`. Also: `renovate.json`; the vulnerability SLAs in `SECURITY.md`; `.github/ISSUE_TEMPLATE/`; `noUncheckedIndexedAccess` with the code fixes it needed; lint failing on warnings; the `@vitest/coverage-v8` dev dependency; the README update. |
 
 ## Dimension Breakdown
 
@@ -117,6 +117,7 @@ The app runs in Microsoft Fabric, not OpenShift. This dimension is scored on how
 - [ ] **Service tokens separated per environment.**
   - There is one deployed environment, a single Fabric workspace, deployed from a workstation with interactive sign-in.
   - Per-environment identities exist only in the inactive `docs/examples/deploy-workflow.yml`: a user-assigned managed identity for each GitHub Environment (`test`, `production`), signed in through OIDC with no stored secret. The deployment identifiers are masked in the public workflow log.
+  - *Update 2026-12-04, not rescored:* the workflow is now active as `.github/workflows/deploy.yml`. The `test` environment has its own managed identity, set up by `scripts/setup-deploy-identity.sh`, and deployed end to end. Its identifiers are environment secrets. `production` has no identity yet, so the item stays open. Only the identity that creates a Rayfin app can deploy to it, so each environment's identity deploys its own app (`docs/DEPLOYMENT.md`).
 - [x] **No passwords shared or reused across environments.**
   - The app holds no passwords: `rayfin/rayfin.yml` sets `auth.password.enabled: false`, and users sign in with Microsoft Entra ID.
   - The functions reach the database through the Fabric user data functions connection. No connection strings or credentials are stored in the repository.
@@ -181,10 +182,10 @@ Supporting controls applied upstream: secret scanning, push protection, validity
 
 The app is built and deployed by `rayfin up` (Rayfin CLI) into one Fabric workspace, from a workstation, after manual approval. There is no container image.
 
-- [ ] **PR preview or sandbox deployments.** None. Each pull request runs the full browser suite against a production build with an in-memory backend, but nothing is deployed.
-- [ ] **Artifact promotion (build once).** None. The inactive example workflow rebuilds for each GitHub Environment.
+- [ ] **PR preview or sandbox deployments.** None. Each pull request runs the full browser suite against a production build with an in-memory backend, but nothing is deployed. *Update 2026-12-04, not rescored:* `.github/workflows/deploy-preview.yml` now runs a Rayfin dry run against the `test` environment on pull requests. It deploys nothing, so the item stays open.
+- [ ] **Artifact promotion (build once).** None. The deploy workflow (`.github/workflows/deploy.yml`) rebuilds for each GitHub Environment.
 - [ ] **Immutable artifact references.** None. Deployments aren't tied to a commit SHA or a stored build artifact.
-- [ ] **Deployment health gating.** None. There's no automated check after a deploy; `npm run security:headers` exists but is run by hand.
+- [ ] **Deployment health gating.** None. There's no automated check after a deploy; `npm run security:headers` exists but is run by hand. *Update 2026-12-04, not rescored:* the deploy workflow now runs the header check after each deployment, but as a report, not a gate.
 
 ### 8. CI-Enforced Quality Gates — Met
 
@@ -248,8 +249,8 @@ The equal weighting applies, since no organization policy asks for double weight
 
 **Tier 2 (Recommended — Complete Within 1 Sprint):**
 1. **Make the dev-only Rayfin toolchain advisories go away.** Upgrade `@microsoft/rayfin-cli` and `@microsoft/rayfin-local-dev` when a release fixes `tar`, `zod` and `@azure/msal-node`, then remove the accepted risk from `SECURITY.md` (review by 2027-01-04).
-2. **Introduce per-environment deployment identities.** Complete the one-time setup listed in `docs/examples/deploy-workflow.yml`: a managed identity per GitHub Environment, the Fabric tenant setting, workspace access, and required reviewers. Then run it in `preview` mode, deploy once to a test workspace, and only then enable it for production.
-3. **Add a post-deploy health gate** to that workflow: run `npm run security:headers` against the deployed URL and fail the job on error.
+2. **Introduce per-environment deployment identities.** *Partly done (2026-12-04):* the `test` environment has its own managed identity and has deployed end to end. Still to do: run `scripts/setup-deploy-identity.sh` for `production` with required reviewers, then preview and deploy. Its first deployment creates a new app; the identity can't take over the existing, user-created app (`docs/DEPLOYMENT.md`).
+3. **Add a post-deploy health gate** to that workflow. *Partly done:* the header check runs after each deployment as a report. Make it fail the job (`--strict`) once Fabric hosting returns every required header.
 4. **Review the eight admin-role accounts.** Each can bypass the ruleset in a pull request.
 
 **Tier 3 (Optional — Backlog/Future Improvements):**

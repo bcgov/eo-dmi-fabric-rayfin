@@ -27,6 +27,14 @@ test('masks every deployment identifier before printing the status', () => {
   assert.ok(lines.every((line) => line.startsWith('::add-mask::') || !/guid|pk-example|example\//u.test(line)));
 });
 
+test('never masks a status word, so the result line stays readable', () => {
+  const result = { status: 'success', deployment: { itemName: 'app' }, components: { hosting: { status: 'success' }, userStatus: 'success' } };
+  const { ok, lines } = report(JSON.stringify(result), 'success');
+  assert.equal(ok, true);
+  assert.ok(!lines.includes('::add-mask::success'));
+  assert.ok(lines.includes('::add-mask::app'));
+});
+
 test('fails with the reason when the status is not the expected one', () => {
   const cancelled = { status: 'cancelled', reason: 'identity-takeover', message: 'The app runs as another identity.', hint: 'Pass --allow-takeover.' };
   const { ok, lines } = report(JSON.stringify(cancelled), 'success');

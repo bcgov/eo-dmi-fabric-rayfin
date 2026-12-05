@@ -11,9 +11,16 @@ import { pathToFileURL } from 'node:url';
 // Not every key ending in `name`: step and check names must stay readable.
 const IDENTIFYING_KEY = /id$|url$|key$|workspace|tenant|item|capacity|host|subject|principal|user|email|displayname/iu;
 
-/** Every string under an identifying key, at any depth. */
+// Status words that can sit under an identifying key (for example a per-item
+// status). Masking one would hide it everywhere in the log, including the
+// "Rayfin result" line.
+const PLAIN_VALUES = new Set(['success', 'error', 'failed', 'skipped', 'cancelled', 'dry-run', 'created', 'updated', 'unchanged', 'pending', 'none', 'true', 'false', 'user']);
+
+/** Every string under an identifying key, at any depth, except plain status words. */
 export function identifyingValues(value, key = '') {
-  if (typeof value === 'string') return IDENTIFYING_KEY.test(key) && value.trim() ? [value] : [];
+  if (typeof value === 'string') {
+    return IDENTIFYING_KEY.test(key) && value.trim() && !PLAIN_VALUES.has(value.trim().toLowerCase()) ? [value] : [];
+  }
   if (Array.isArray(value)) return value.flatMap((entry) => identifyingValues(entry, key));
   if (value && typeof value === 'object') {
     return Object.entries(value).flatMap(([child, entry]) => identifyingValues(entry, child));

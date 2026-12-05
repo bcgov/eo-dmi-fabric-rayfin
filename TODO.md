@@ -104,7 +104,8 @@ workspace.
   the app database and revision history, and record a tested recovery process
   outside the app repository if those settings are managed in Fabric.
 - [x] **Add automated delivery checks.** *Done:* `.github/workflows/ci.yml`
-  and a draft manual release workflow, kept inactive in `docs/examples/deploy-workflow.yml`.
+  and a manual release workflow, `.github/workflows/deploy.yml`, which deploys as a
+  managed identity (verified end to end in December 2026; see `docs/DEPLOYMENT.md`).
   *Original finding:* Root scripts provide typecheck, build,
   lint, tests, and OpenAPI validation, but no `.github/workflows` CI workflow
   is present. Add a pipeline to run the appropriate gates on changes and

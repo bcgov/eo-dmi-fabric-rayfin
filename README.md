@@ -144,11 +144,37 @@ No fabricated workspace IDs, credentials, or endpoints are included.
 The normal application fails closed until its real runtime configuration is
 available; it does not silently substitute browser storage or sample records.
 
+### Deploying
+
+> [!CAUTION]
+> **A Rayfin app created by a user can NEVER be taken over by a managed identity.**
+> **Only the identity that CREATED a Rayfin app can deploy to it.** An app you
+> create from a workstation can't be deployed by GitHub Actions, and an app the
+> deploy managed identity creates can't be deployed from a workstation. Fabric
+> refuses to reassign a Rayfin app's identity. See
+> [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+There are two ways to deploy, and each deploys **its own app**:
+
+- **From a workstation**, signed in as yourself. This is how the app described
+  above was deployed.
+- **From GitHub Actions** (`.github/workflows/deploy.yml`, run by hand), signed
+  in as a user-assigned managed identity through OIDC, with no stored secret.
+  Its first deployment creates a separate app that the identity owns. This was
+  verified end to end in December 2026. Pull requests also get a preview that
+  changes nothing (`.github/workflows/deploy-preview.yml`).
+
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) covers both: the one-time setup
+(`scripts/setup-deploy-identity.sh`), the GitHub environment's secrets, the
+first deployment, pull request previews, keeping identifiers out of public logs,
+and troubleshooting.
+
 Use Node.js **22.13 or later** (CI uses Node 22), an account permitted to deploy to the intended Fabric
 workspace, and the prerequisites in the installed Rayfin guide. The functions
 development workflow also requires Azure Functions Core Tools.
 
-From the workspace root, sign in and preview the explicitly approved target:
+From a workstation, at the workspace root, sign in and preview the explicitly
+approved target:
 
 ```powershell
 npx rayfin login
@@ -163,7 +189,7 @@ npx rayfin up --workspace-id <approved-workspace-id> --json
 
 Use the direct hosting URL returned by Rayfin, or its Fabric portal link.
 Protected hosting and Microsoft sign-in stay enabled; password and anonymous
-access are not enabled.
+access are not enabled. Never add `--force`: it allows destructive schema changes.
 
 The three user-approved application administrators are
 `jeff.card@gov.bc.ca`, `omprakash.2.mishra@gov.bc.ca`, and
@@ -340,6 +366,7 @@ functions package first.
 
 The pipeline in `.github/workflows/ci.yml` runs all of these on every pull
 request, with coverage, and runs `npm audit` against production dependencies.
+The deployment workflows are described in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 Its `Results` job is the single required check in the `main` ruleset: changes reach `main` only through a squash-merged pull
 request that has one approval, resolved conversations, a passing `Results`
 check and no High or Critical CodeQL alerts (CodeQL runs through the
@@ -371,6 +398,7 @@ service, and any Content Security Policy violation, fails the run. Set
 | Browser journeys: sign-in gate, create/edit/reload, conflict and rate-limit errors, history, search, delegation across two users, administrator views and tools, map, security policy | `e2e/*.spec.ts` |
 | Accessibility: axe WCAG 2.2 AA scans of every screen, skip link, keyboard-only project creation, focus indicator, menu Escape | `e2e/accessibility.spec.ts` |
 | Hosting security-header check | `scripts/check-security-headers.test.mjs` |
+| Deployment log masking and the sign-in origin step | `scripts/report-rayfin-result.test.mjs`, `scripts/add-redirect-origin.test.mjs` |
 
 Unit tests and isolated browser fixtures do not prove Fabric persistence or
 database transaction behavior. Create/reload, edit/reload, manager
@@ -383,18 +411,7 @@ API writes fail.
 Project deletion is intentionally not exposed: the requested registry retains
 its records and their history.
 
-## Layout
-
-| Path | Responsibility |
-| --- | --- |
-| `packages/frontend` | Registry, forms, people/access, history, protected auth shell |
-| `packages/shared` | Browser-safe contracts |
-| `packages/data` | Rayfin project, revision, administrator, administrator-change, rate-limit counter, web-analytics and analytics-deletion entities |
-| `packages/functions` | Trusted authorization, SQL operations, concurrency, audit, rate limits, analytics retention |
-| `e2e` | Playwright browser and accessibility tests with an in-memory backend |
-| `.github/workflows` | CI gates (the deployment workflow is an inactive example in `docs/examples`) |
-| `docs/OPERATIONS.md` | Administrators, retention, limits, security headers, alerts, recovery |
-| `rayfin/rayfin.yml` | Fabric services and protected hosting configuration |
+## Limits and interface
 
 Current bounds: project ID 100 characters, name 200, optional description up to 4,000;
 1-10 point locations inside the B.C. bounding box with labels of up to 500 characters each and a combined
@@ -406,6 +423,70 @@ The interface uses `@bcgov/design-system-react-components` 0.9.1 and
 overrides, align the supplied Header, controls and Footer. Coordinates remain
 text drafts until validation so blanks, negative signs and full numeric
 precision are not silently converted or clamped by a numeric control.
+
+## Repository structure
+
+```text
+.
+├── .agents/skills/          Rayfin template skills for coding agents (one folder per capability)
+├── .github/
+│   ├── CODEOWNERS           Reviews needed for administrators, limits, API version and data model
+│   ├── ISSUE_TEMPLATE/      Vulnerability remediation form, private reporting link
+│   └── workflows/
+│       ├── ci.yml           Pull request gates and the single required `Results` check
+│       ├── deploy.yml       Manual deployment to Fabric as the managed identity
+│       └── deploy-preview.yml  Rayfin preview (no changes) on pull requests
+├── docs/
+│   ├── API.md               Calling the registry API from other systems
+│   ├── DEPLOYMENT.md        Deploying from a workstation or GitHub Actions
+│   ├── OPERATIONS.md        Administrators, retention, limits, alerts, recovery, releases
+│   └── VIEWING_TELEMETRY_IN_FABRIC.md  Querying telemetry in the Fabric portal
+├── e2e/                     Playwright browser and accessibility tests
+│   └── support/             In-memory backend, geocoder and map-tile stubs, sign-in fixtures
+├── packages/
+│   ├── data/src/            Rayfin entities (database tables)
+│   ├── frontend/            React and Vite app
+│   │   ├── public/          Static files: favicon, OpenAPI specification
+│   │   └── src/
+│   │       ├── components/admin/     Administration page
+│   │       ├── components/registry/  Project form and map
+│   │       ├── hooks/       Auth and theme contexts
+│   │       ├── lib/         Rayfin client, registry API adapter, telemetry, analytics, CSP, geocoder
+│   │       ├── queries/     Map data and basemap settings
+│   │       ├── services/    Rayfin sign-in
+│   │       └── test/        Test setup
+│   ├── functions/           Trusted server functions
+│   │   ├── src/             Authorization, SQL, validation, rate limits, analytics, geocoder
+│   │   └── test/            Backend tests (node:test)
+│   └── shared/src/          Browser-safe contracts shared by the app and functions
+├── rayfin/rayfin.yml        Fabric services, protected hosting, sign-in redirect list
+└── scripts/                 App scripts and the template's own self-tests
+    └── __fixtures__/        Fixtures for the template self-tests
+```
+
+| Folder | What it holds |
+| --- | --- |
+| `.agents/skills/` | Guidance from the Rayfin template for coding agents: how to choose capabilities, design the UI, validate and deploy. `AGENTS.md` at the root points to them. Not used at runtime. |
+| `.github/workflows/` | `ci.yml` runs on every pull request: typecheck, lint, unit tests with coverage, the API contract check, build, browser and accessibility tests, the script tests and `npm audit`. Its `Results` job is the only required check. `deploy.yml` is run by hand: it runs the CI gates, then previews or deploys as the managed identity through a GitHub environment. `deploy-preview.yml` runs the preview on pull requests. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). |
+| `.github/ISSUE_TEMPLATE/` | The form for tracking a vulnerability fix to the deadlines in [`SECURITY.md`](SECURITY.md), and a link to report a vulnerability privately. |
+| `docs/` | Guides for people who call, deploy, run and monitor the app. |
+| `e2e/` | Playwright tests of every screen, run against a production build. `support/` answers backend, geocoder and map-tile calls in memory, so the tests need no Fabric workspace, and fails the run on any unexpected request or Content Security Policy violation. |
+| `packages/data/` | Rayfin entity classes, one file per table: projects, revisions, users, administrators and their changes, rate-limit events, web-analytics events and deletion requests. The data API gives no create, update or delete access to them; changes go through the functions. |
+| `packages/frontend/` | The React app: the protected sign-in shell (`Root.tsx`, `components/auth-gate.component.tsx`), the registry (`App.tsx`), the project form and map (`components/registry/`) and the administration page (`components/admin/`). `lib/` has the Rayfin client, the function adapter, telemetry and the web-analytics sink, the Content Security Policy and the address lookup. Unit tests (`*.spec.ts(x)`) sit next to the code. `public/openapi.json` is generated. |
+| `packages/functions/` | Server functions that do every write: they check who the caller is and what they may do, validate input (including the B.C. bounds and the address check), write projects and their history in one transaction, and apply rate limits and analytics retention. `BACKEND_SETUP.md` lists the backend setup and integration gates. `api-docs.json` holds the API descriptions for the OpenAPI generator, and `api-contract.json` records the contract so it can't change without an API version bump. |
+| `packages/shared/` | Types and constants used by both the browser and the functions, without server-only imports. |
+| `rayfin/` | `rayfin.yml` configures the Fabric services: auth (Microsoft sign-in only, protected hosting, the allowed sign-in origins), data, functions and telemetry. |
+| `scripts/` | App scripts: `generate-openapi.mjs` (OpenAPI spec and API tables), `check-security-headers.mjs` (hosting header report), `setup-deploy-identity.sh` (deployment identity setup), `report-rayfin-result.mjs` (masked deployment log) and `add-redirect-origin.mjs` (keeps the hosted sign-in origin during CI deployments), each with tests. The rest are the template's own scaffolding and self-tests; see [Template self-tests](#template-self-tests). |
+
+Root files: `package.json` (workspaces, scripts, applied packs),
+`playwright.config.ts`, `tsconfig*.json`, `renovate.json` (dependency updates),
+`AGENTS.md` (instructions for coding agents), `SECURITY.md`, `MATURITY_REPORT.md`
+(the BC Gov repository maturity assessment), `TODO.md` and the license files.
+
+Not in Git, created locally: `rayfin/.deployments.json` (the workspace and app of
+your last `rayfin up`), `packages/frontend/.env.local` (from
+`npx rayfin env --framework vite`), `node_modules/`, and build output (`dist`,
+`dist-e2e`, `coverage`).
 
 ## Extending the app
 
@@ -419,8 +500,9 @@ not enabled in every Fabric environment yet.
 `scripts/` also holds the Rayfin template's own self-tests (scaffolding, pack
 combinations, template text). They check an unmodified template, so most of them
 fail on this customized app and CI does not run them. The app's checks are the
-ones in `.github/workflows/ci.yml`; of the template scripts, CI runs only
-`scripts/check-security-headers.test.mjs`.
+ones in `.github/workflows/ci.yml`. Of the files in `scripts/`, CI runs only the
+app's own script tests: `check-security-headers.test.mjs`,
+`report-rayfin-result.test.mjs` and `add-redirect-origin.test.mjs`.
 
 ## License
 

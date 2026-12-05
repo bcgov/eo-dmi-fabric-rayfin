@@ -1,20 +1,22 @@
-# Manual, approved release to Microsoft Fabric. It runs every CI gate, then
-# signs in as the deploy managed identity through the chosen GitHub environment
-# and runs `rayfin up`. `mode: preview` changes nothing; `mode: deploy` writes
-# to Fabric. Setup, troubleshooting and how the pieces fit: docs/DEPLOYMENT.md.
+# Manual release to Microsoft Fabric. It runs every CI gate, then signs in as
+# the deploy managed identity through the chosen GitHub environment and runs
+# `rayfin up`. `mode: preview` changes nothing; `mode: deploy` writes to Fabric.
+# Setup, troubleshooting and how the pieces fit: docs/DEPLOYMENT.md.
 #
-# CI has no rayfin/.deployments.json, so the job names the existing item
-# (--workspace-id and --item-name) and passes --yes, which lets Rayfin reuse
-# that same-named item instead of creating a second one. --yes would also
+# Only the identity that CREATED a Rayfin app can deploy to it, and Fabric
+# can't move a Rayfin app to another identity. So FABRIC_ITEM_NAME must name an
+# app this managed identity created (its first deployment creates it), never
+# an app a person created from a workstation (docs/DEPLOYMENT.md).
+#
+# CI has no rayfin/.deployments.json, so the job names the item
+# (--workspace-id and --item-name) and passes --yes, which reuses that
+# same-named item, or creates it on the first deployment. --yes would also
 # approve assigning a capacity to a workspace that has none, so only target
 # workspaces that already have capacity. Never add --force: it allows
 # destructive schema changes.
 name: Deploy
 
 on:
-  # TEMPORARY: runs this workflow from pull request #1 once, for an end-to-end
-  # test before it exists on main. Removed in the next commit.
-  pull_request:
   workflow_dispatch:
     inputs:
       environment:
@@ -29,16 +31,6 @@ on:
         default: preview
         type: choice
         options: [preview, deploy]
-      allow_takeover:
-        description: Let the managed identity take over the app's identity (turns on Rayfin's identity-takeover check and passes --allow-takeover)
-        required: false
-        default: false
-        type: boolean
-      skip_connector_check:
-        description: With allow_takeover, skip Rayfin's check that the new identity can reach the app's connected items (for when Fabric can't run it; see docs/DEPLOYMENT.md)
-        required: false
-        default: false
-        type: boolean
 
 # Least privilege: nothing by default. Each job asks only for what it needs, so
 # the reusable CI gates never receive the OIDC token permission.
@@ -46,7 +38,7 @@ permissions: {}
 
 # Never cancel a deployment part-way through.
 concurrency:
-  group: deploy-${{ inputs.environment || 'test' }}
+  group: deploy-${{ inputs.environment }}
   cancel-in-progress: false
 
 # `shell: bash` runs every step with `-e -o pipefail`.
@@ -66,14 +58,14 @@ jobs:
     needs: gates
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: ${{ inputs.environment || 'test' }}
+    environment: ${{ inputs.environment }}
     permissions:
       contents: read
       id-token: write
     # Values reach the shell only through `env:`, never interpolated into a script.
     env:
       FABRIC_WORKSPACE_ID: ${{ secrets.FABRIC_WORKSPACE_ID }}
-      FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME || 'permit-rayfin-app' }}
+      FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME }}
       RAYFIN_TOKEN_RESOURCE: ${{ vars.RAYFIN_TOKEN_RESOURCE || 'https://api.fabric.microsoft.com' }}
       RAYFIN_TELEMETRY_ENV: github-actions
     steps:
@@ -93,6 +85,10 @@ jobs:
               exit 1
             fi
           done
+          if [[ -z "$FABRIC_ITEM_NAME" ]]; then
+            echo "::error::Set the FABRIC_ITEM_NAME variable on the GitHub environment to an app this managed identity created, or a new name for it to create (docs/DEPLOYMENT.md)."
+            exit 1
+          fi
 
       - uses: actions/checkout@v7
         with:
@@ -131,7 +127,7 @@ jobs:
       # out. Without this, a deployment drops the hosted app's sign-in origin
       # until (and unless) the upload re-adds it. The change stays in the runner.
       - name: Keep the hosted app's sign-in origin
-        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
+        if: ${{ inputs.mode == 'deploy' }}
         env:
           APP_URL: ${{ secrets.APP_URL }}
         run: |
@@ -143,47 +139,21 @@ jobs:
           node scripts/add-redirect-origin.mjs "$APP_URL"
 
       - name: Deploy
-        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
-        env:
-          ALLOW_TAKEOVER: ${{ inputs.allow_takeover }}
-          SKIP_CONNECTOR_CHECK: ${{ inputs.skip_connector_check }}
+        if: ${{ inputs.mode == 'deploy' }}
         run: |
           set -euo pipefail
           RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
           echo "::add-mask::$RAYFIN_TOKEN"
           export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
-          args=(--workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --json)
-          # Rayfin 2.1 checks the app's identity only with this feature flag on;
-          # without it, --allow-takeover does nothing.
-          if [[ "$ALLOW_TAKEOVER" == "true" ]]; then
-            export RAYFIN_FEATURE_FLAGS="${RAYFIN_FEATURE_FLAGS:+$RAYFIN_FEATURE_FLAGS,}identity-takeover"
-            args+=(--allow-takeover)
-            if [[ "$SKIP_CONNECTOR_CHECK" == "true" ]]; then
-              args+=(--skip-connector-check)
-            fi
-          fi
           status=0
-          npx rayfin up "${args[@]}" > deploy-result.json || status=$?
+          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --json > deploy-result.json || status=$?
           node scripts/report-rayfin-result.mjs deploy-result.json success
           exit "$status"
-
-      # TEMPORARY, for the end-to-end test: Rayfin's --json output leaves out the
-      # Fabric error behind a failed takeover, so repeat the deployment in its
-      # readable mode with every ID, URL and key replaced. Removed with the
-      # pull_request trigger.
-      - name: Show Rayfin's failure details (temporary)
-        if: ${{ failure() && github.event_name == 'pull_request' }}
-        run: |
-          set -euo pipefail
-          RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
-          echo "::add-mask::$RAYFIN_TOKEN"
-          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
-          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes 2>&1             | sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g; s#https?://[^ )"]+#<url>#g; s/pk-[A-Za-z0-9]+/<key>/g'             || true
 
       # Report only. Add --strict to make it a post-deploy gate once the Fabric
       # hosting returns every required header (see docs/DEPLOYMENT.md).
       - name: Report hosting security headers
-        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
+        if: ${{ inputs.mode == 'deploy' }}
         env:
           APP_URL: ${{ secrets.APP_URL }}
         run: |
