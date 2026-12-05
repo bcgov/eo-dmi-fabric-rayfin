@@ -11,7 +11,7 @@
 #   2. A federated credential that trusts GitHub's OIDC tokens for
 #      repo:<owner>/<repo>:environment:<environment>, and nothing else.
 #   3. Optional: membership of the security group that the Fabric tenant
-#      setting "Service principals can use Fabric APIs" is scoped to.
+#      setting "Service principals can call Fabric public APIs" is scoped to.
 #   4. A role for the identity in the target Fabric workspace (Contributor by
 #      default), through the Fabric REST API.
 #   5. Optional, on by default: the GitHub environment, with required
@@ -30,9 +30,12 @@
 #   - GitHub: admin on the repository (for the environment and its variables).
 #   - Security group (only with --fabric-group): owner of that group.
 #
-# Not done here, because it needs a Fabric administrator:
-#   - Turning on the tenant setting "Service principals can use Fabric APIs"
-#     for a security group that contains the identity.
+# Not checked here, because reading it needs a Fabric administrator:
+#   - The tenant setting "Service principals can call Fabric public APIs"
+#     (formerly "Service principals can use Fabric APIs") must be on, for the
+#     whole organization or for a security group containing the identity.
+#     Workspace access alone isn't enough. It's on by default for new tenants,
+#     so it may already be on; a preview run of the workflow shows it.
 #
 # Examples
 #   # Preview everything for the test environment (changes nothing)
@@ -77,7 +80,7 @@ Options:
   -r, --github-repo <owner/repo> Repository (default: bcgov/eo-dmi-fabric-rayfin)
       --workspace-role <role>   Fabric workspace role: Contributor (default), Member or Admin
       --fabric-group <group>    Security group used by the Fabric tenant setting
-                                "Service principals can use Fabric APIs"; the
+                                "Service principals can call Fabric public APIs"; the
                                 identity is added to it (you must own the group)
       --reviewer <login>        Required reviewer for the GitHub environment;
                                 repeatable (default: you)
@@ -235,7 +238,7 @@ create_federated_credential() {
 # --- 3. Security group for the Fabric tenant setting --------------------------
 add_to_fabric_group() {
   if [[ -z "$FABRIC_GROUP" ]]; then
-    log_warning 'No --fabric-group given. A Fabric administrator must include this identity in the security group allowed by "Service principals can use Fabric APIs".'
+    log_warning 'No --fabric-group given. If the tenant setting "Service principals can call Fabric public APIs" is limited to security groups, this identity must be in one of them.'
     return
   fi
   az ad group show --group "$FABRIC_GROUP" >/dev/null 2>&1 || die "Security group '$FABRIC_GROUP' not found, or you can't read it."
@@ -351,8 +354,9 @@ GitHub environment '$ENVIRONMENT' variables:
   APP_URL              $APP_URL}
 
 Still to do:
-  1. A Fabric administrator turns on "Service principals can use Fabric APIs"
-     for a security group that contains this identity$( [[ -n "$FABRIC_GROUP" ]] && echo " ('$FABRIC_GROUP')" ).
+  1. Confirm with a Fabric administrator that "Service principals can call
+     Fabric public APIs" is on for the whole organization or for a security
+     group containing this identity$( [[ -n "$FABRIC_GROUP" ]] && echo " ('$FABRIC_GROUP')" ). It may already be.
   2. Move docs/examples/deploy-workflow.yml to .github/workflows/deploy.yml.
   3. Run the Deploy workflow with environment '$ENVIRONMENT' and mode 'preview'.
   4. Then deploy once with allow_takeover ticked; later runs leave it off.

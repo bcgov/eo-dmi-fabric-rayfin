@@ -22,8 +22,11 @@
 #      issuer   https://token.actions.githubusercontent.com
 #      subject  repo:bcgov/eo-dmi-fabric-rayfin:environment:<environment name>
 #      audience api://AzureADTokenExchange
-# 3. A Fabric administrator enables the tenant setting "Service principals can
-#    use Fabric APIs" for a security group that contains the identity.
+# 3. The Fabric tenant setting "Service principals can call Fabric public
+#    APIs" must be on, for the whole organization or for a security group that
+#    contains the identity; workspace access alone isn't enough. It's on by
+#    default for new tenants. Only a Fabric administrator can see or change it;
+#    a preview run fails with 401 or 403 if it's off.
 # 4. Add the identity to the target Fabric workspace as Contributor. Raise it
 #    to Admin only if a run fails on a step that needs it.
 # 5. Create the GitHub environment with required reviewers BEFORE the first run
