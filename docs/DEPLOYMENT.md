@@ -170,6 +170,9 @@ signs in to Fabric, ask a Fabric administrator to check it.
 
 ## First deployment
 
+GitHub lists a manually run workflow under **Actions** only once its file is on
+the default branch, so `deploy.yml` must be on `main` first.
+
 1. In GitHub, run **Actions > Deploy** with your environment and `mode: preview`.
    It changes nothing and shows whether the identity can sign in and reach the
    workspace.

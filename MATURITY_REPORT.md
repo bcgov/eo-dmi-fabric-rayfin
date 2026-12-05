@@ -24,7 +24,7 @@ On the date of this assessment, upstream `main` held only `.gitignore`, `LICENSE
 | Where | What changed in this assessment |
 | --- | --- |
 | **Applied on GitHub now** | The squash-only merge method, branch auto-delete, "always suggest updating" and squash-commit title and body from the PR. Workflows can no longer approve pull requests. The `main` ruleset (id `28790135`, including required signed commits), CodeQL default setup switched to the `extended` query suite, and the `security` label. |
-| **Local only, not pushed** | CI changes, aligned with the bcgov `github-actions` patterns:<br>• the fork gate, coverage gates, production `npm audit` and the `Results` aggregator;<br>• `bash` with `pipefail` for every step, and actions on their current majors with credentials not persisted;<br>• in the deploy workflow (then an inactive example, now `.github/workflows/deploy.yml`), `azure/login` re-pinned to the v3.1.0 commit and variables passed through `env:`. Also: `renovate.json`; the vulnerability SLAs in `SECURITY.md`; `.github/ISSUE_TEMPLATE/`; `noUncheckedIndexedAccess` with the code fixes it needed; lint failing on warnings; the `@vitest/coverage-v8` dev dependency; the README update. |
+| **Local only, not pushed** (*update 2026-12-04: now in pull request #1*) | CI changes, aligned with the bcgov `github-actions` patterns:<br>• the fork gate, coverage gates, production `npm audit` and the `Results` aggregator;<br>• `bash` with `pipefail` for every step, and actions on their current majors with credentials not persisted;<br>• in the deploy workflow (then an inactive example, now `.github/workflows/deploy.yml`), `azure/login` re-pinned to the v3.1.0 commit and variables passed through `env:`. Also: `renovate.json`; the vulnerability SLAs in `SECURITY.md`; `.github/ISSUE_TEMPLATE/`; `noUncheckedIndexedAccess` with the code fixes it needed; lint failing on warnings; the `@vitest/coverage-v8` dev dependency; the README update. |
 
 ## Dimension Breakdown
 
@@ -116,7 +116,7 @@ The app runs in Microsoft Fabric, not OpenShift. This dimension is scored on how
 
 - [ ] **Service tokens separated per environment.**
   - There is one deployed environment, a single Fabric workspace, deployed from a workstation with interactive sign-in.
-  - Per-environment identities exist only in the inactive `docs/examples/deploy-workflow.yml`: a user-assigned managed identity for each GitHub Environment (`test`, `production`), signed in through OIDC with no stored secret. The deployment identifiers are masked in the public workflow log.
+  - At assessment, per-environment identities existed only in the inactive `docs/examples/deploy-workflow.yml`: a user-assigned managed identity for each GitHub Environment (`test`, `production`), signed in through OIDC with no stored secret. The deployment identifiers were masked in the public workflow log.
   - *Update 2026-12-04, not rescored:* the workflow is now active as `.github/workflows/deploy.yml`. The `test` environment has its own managed identity, set up by `scripts/setup-deploy-identity.sh`, and deployed end to end. Its identifiers are environment secrets. `production` has no identity yet, so the item stays open. Only the identity that creates a Rayfin app can deploy to it, so each environment's identity deploys its own app (`docs/DEPLOYMENT.md`).
 - [x] **No passwords shared or reused across environments.**
   - The app holds no passwords: `rayfin/rayfin.yml` sets `auth.password.enabled: false`, and users sign in with Microsoft Entra ID.

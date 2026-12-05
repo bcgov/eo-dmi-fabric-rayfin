@@ -500,8 +500,8 @@ not enabled in every Fabric environment yet.
 `scripts/` also holds the Rayfin template's own self-tests (scaffolding, pack
 combinations, template text). They check an unmodified template, so most of them
 fail on this customized app and CI does not run them. The app's checks are the
-ones in `.github/workflows/ci.yml`. Of the files in `scripts/`, CI runs only the
-app's own script tests: `check-security-headers.test.mjs`,
+ones in `.github/workflows/ci.yml`. Of the test files in `scripts/`, CI runs only the
+app's own: `check-security-headers.test.mjs`,
 `report-rayfin-result.test.mjs` and `add-redirect-origin.test.mjs`.
 
 ## License
