@@ -1,0 +1,150 @@
+name: CI
+
+# Every gate for a change to `main`. The `Results` job at the end is the single
+# required status check in the `main` ruleset.
+#
+# No `paths:` filter on purpose: this workflow carries the required check, and a
+# required check that never starts (because a filter skipped the workflow)
+# blocks the pull request forever.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+# Deny everything by default; each job asks only for what it needs.
+permissions: {}
+
+# Named per workflow and event, so gates reused by another workflow never share a
+# group with (or cancel) push or pull-request runs. Only superseded pull-request
+# runs are cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# `shell: bash` runs every step with `-e -o pipefail`, so a failure on the left
+# of a pipe fails the step.
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: '22.x'
+
+jobs:
+  # Public repository: pull requests from forks don't run the gates. A
+  # maintainer reviews the change and re-opens it from a branch in this repo.
+  fork-gate:
+    name: Fork gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Refuse pull requests from forks
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && "$HEAD_REPO" != "$BASE_REPO" ]]; then
+            echo "::error::Pull requests from forks don't run CI. A maintainer will re-open this change from a branch in $BASE_REPO after review."
+            exit 1
+          fi
+          echo "Not a fork pull request; continuing."
+
+  checks:
+    name: Typecheck, lint, unit tests and API contract
+    needs: fork-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Typecheck browser tests
+        run: npm run typecheck:e2e
+      - name: Lint
+        run: npm run lint
+      - name: Frontend unit tests, 80% coverage gate
+        run: npm run -w @rayfin-app/frontend test:coverage
+      - name: Function unit tests, 80% coverage gate (includes the generated API docs check)
+        run: npm run test:functions:coverage
+      - name: Production dependencies have no high or critical advisories
+        # Dev-only advisories (the pinned Rayfin CLI toolchain) are tracked in SECURITY.md.
+        run: npm audit --omit=dev --audit-level=high
+      - name: API contract and docs are current
+        run: npm run openapi:check
+      - name: Script tests
+        run: node --test scripts/check-security-headers.test.mjs scripts/report-rayfin-result.test.mjs scripts/add-redirect-origin.test.mjs
+      - name: Production build
+        # build:e2e is the production build without the `rayfin env` step, which needs local deployment state.
+        run: npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:e2e
+
+  e2e:
+    name: Browser and accessibility tests
+    needs: fork-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: Install Chromium
+        run: npm run test:e2e:install
+      - name: Run browser tests
+        run: npm run test:e2e
+        env:
+          CI: 'true'
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+  # The single required status check for the `main` ruleset. List every job
+  # above in `needs`, so adding, renaming or splitting a gate never needs a
+  # ruleset change; keep this job's name in step with the ruleset. A failed or
+  # cancelled gate fails it; a skipped gate counts as a pass, so conditional
+  # jobs don't block. CodeQL is not a job here: the bcgov organization enables
+  # CodeQL default setup, which rejects workflow uploads, and the ruleset's
+  # code-scanning rule gates its results.
+  results:
+    name: Results
+    if: ${{ always() }}
+    needs: [fork-gate, checks, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every gate passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          set -euo pipefail
+          echo "Gate results: $RESULTS"
+          for result in $RESULTS; do
+            if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then
+              echo "::error::A required gate did not pass ($result)."
+              exit 1
+            fi
+          done

@@ -1,0 +1,171 @@
+# Manual release to Microsoft Fabric. It runs every CI gate, then signs in as
+# the deploy managed identity through the chosen GitHub environment and runs
+# `rayfin up`. `mode: preview` changes nothing; `mode: deploy` writes to Fabric.
+# Setup, troubleshooting and how the pieces fit: docs/DEPLOYMENT.md.
+#
+# Only the identity that CREATED a Rayfin app can deploy to it, and Fabric
+# can't move a Rayfin app to another identity. So FABRIC_ITEM_NAME must name an
+# app this managed identity created (its first deployment creates it), never
+# an app a person created from a workstation (docs/DEPLOYMENT.md).
+#
+# CI has no rayfin/.deployments.json, so the job names the item
+# (--workspace-id and --item-name) and passes --yes, which reuses that
+# same-named item, or creates it on the first deployment. --yes would also
+# approve assigning a capacity to a workspace that has none, so only target
+# workspaces that already have capacity. Never add --force: it allows
+# destructive schema changes.
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: GitHub environment to deploy to
+        required: true
+        default: test
+        type: choice
+        options: [test, production]
+      mode:
+        description: preview signs in and resolves the target without changing anything; deploy writes to Fabric
+        required: true
+        default: preview
+        type: choice
+        options: [preview, deploy]
+
+# Least privilege: nothing by default. Each job asks only for what it needs, so
+# the reusable CI gates never receive the OIDC token permission.
+permissions: {}
+
+# Never cancel a deployment part-way through.
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+# `shell: bash` runs every step with `-e -o pipefail`.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  gates:
+    name: CI gates
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  deploy:
+    name: Deploy to Fabric
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    # Values reach the shell only through `env:`, never interpolated into a script.
+    env:
+      FABRIC_WORKSPACE_ID: ${{ secrets.FABRIC_WORKSPACE_ID }}
+      FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME }}
+      RAYFIN_TOKEN_RESOURCE: ${{ vars.RAYFIN_TOKEN_RESOURCE || 'https://api.fabric.microsoft.com' }}
+      RAYFIN_TELEMETRY_ENV: github-actions
+    steps:
+      # Logs of a public repository are public. The workspace, tenant and client
+      # IDs are environment secrets, not variables, because GitHub prints a
+      # step's variables in its log before the step can mask them; secrets are
+      # masked everywhere.
+      - name: Check the environment is configured
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          for name in FABRIC_WORKSPACE_ID AZURE_TENANT_ID AZURE_CLIENT_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Set the $name secret on the GitHub environment (scripts/setup-deploy-identity.sh does)."
+              exit 1
+            fi
+          done
+          if [[ -z "$FABRIC_ITEM_NAME" ]]; then
+            echo "::error::Set the FABRIC_ITEM_NAME variable on the GitHub environment to an app this managed identity created, or a new name for it to create (docs/DEPLOYMENT.md)."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22.x'
+          cache: npm
+      - run: npm ci
+
+      # Third-party action: pinned to the commit of release v3.1.0, so a moved tag can't change it.
+      # Federated (OIDC) sign-in as the managed identity; never add a client secret.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      # The token is fetched inside each step that needs it and never written to
+      # GITHUB_ENV, so no other step (or action) can read it. Rayfin's JSON
+      # output names the item, API URL, publishable key and hosting URL, so it
+      # goes to a file and only its status is printed.
+      - name: Preview the deployment
+        run: |
+          set -euo pipefail
+          RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
+          echo "::add-mask::$RAYFIN_TOKEN"
+          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
+          status=0
+          npx rayfin up --dry-run --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --json > preview-result.json || status=$?
+          node scripts/report-rayfin-result.mjs preview-result.json dry-run
+          exit "$status"
+
+      # `rayfin up` sends rayfin.yml's allowedRedirectUris to the app before it
+      # uploads the static app, and the committed file leaves the hosted origin
+      # out. Without this, a deployment drops the hosted app's sign-in origin
+      # until (and unless) the upload re-adds it. The change stays in the runner.
+      - name: Keep the hosted app's sign-in origin
+        if: ${{ inputs.mode == 'deploy' }}
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_URL" ]]; then
+            echo "::warning::No APP_URL secret on the environment. Fine for a first deployment; set it afterwards (docs/DEPLOYMENT.md)."
+            exit 0
+          fi
+          node scripts/add-redirect-origin.mjs "$APP_URL"
+
+      - name: Deploy
+        if: ${{ inputs.mode == 'deploy' }}
+        run: |
+          set -euo pipefail
+          RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
+          echo "::add-mask::$RAYFIN_TOKEN"
+          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
+          status=0
+          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --json > deploy-result.json || status=$?
+          node scripts/report-rayfin-result.mjs deploy-result.json success
+          exit "$status"
+
+      # Report only. Add --strict to make it a post-deploy gate once the Fabric
+      # hosting returns every required header (see docs/DEPLOYMENT.md).
+      - name: Report hosting security headers
+        if: ${{ inputs.mode == 'deploy' }}
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_URL" ]]; then
+            echo "No APP_URL secret on the environment; skipping the header report."
+            exit 0
+          fi
+          node scripts/check-security-headers.mjs "$APP_URL"
+
+      - name: Remove Rayfin output and sign out of Azure
+        if: ${{ always() }}
+        run: |
+          rm -f preview-result.json deploy-result.json
+          az logout || true

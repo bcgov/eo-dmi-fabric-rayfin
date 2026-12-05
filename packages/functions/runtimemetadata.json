@@ -1,0 +1,395 @@
+{
+  "schemaVersion": "3.0",
+  "functions": [
+    {
+      "functionName": "registryContext",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryList",
+      "delegateParameters": [
+        {
+          "name": "scope",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "offset",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryCreate",
+      "delegateParameters": [
+        {
+          "name": "input",
+          "type": "FunctionInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryUpdate",
+      "delegateParameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "input",
+          "type": "FunctionInput",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "expectedVersion",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 3,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryGrant",
+      "delegateParameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "managerId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "expectedVersion",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 3,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryRevoke",
+      "delegateParameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "managerId",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "expectedVersion",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 3,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryHistory",
+      "delegateParameters": [
+        {
+          "name": "id",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "offset",
+          "type": "number",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registrySeedSamples",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "analyticsRecord",
+      "delegateParameters": [
+        {
+          "name": "events",
+          "type": "FunctionAnalyticsEvent[]",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryAdmins",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryAdminGrant",
+      "delegateParameters": [
+        {
+          "name": "subject",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 2,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "registryAdminRevoke",
+      "delegateParameters": [
+        {
+          "name": "subject",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "analyticsPurgeExpired",
+      "delegateParameters": [
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    },
+    {
+      "functionName": "analyticsDeleteUser",
+      "delegateParameters": [
+        {
+          "name": "subject",
+          "type": "string",
+          "optional": false,
+          "hasDefault": false,
+          "position": 0,
+          "isFabricParameter": false
+        },
+        {
+          "name": "ctx",
+          "type": "RayfinContext",
+          "optional": false,
+          "hasDefault": false,
+          "position": 1,
+          "isFabricParameter": false
+        }
+      ],
+      "contextAudiences": [],
+      "capabilities": [
+        "sql"
+      ]
+    }
+  ]
+}

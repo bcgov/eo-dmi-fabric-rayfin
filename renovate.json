@@ -1,0 +1,25 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>bcgov/renovate-config#v1.1.0"
+  ],
+  "packageRules": [
+    {
+      "description": "Major updates need a person to review them; the bcgov preset automerges every update type.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "The Rayfin toolchain and Fabric runtime versions are pinned by the app template (AGENTS.md). Propose them only when approved on the Dependency Dashboard, and never automerge, because a Rayfin upgrade can change the deployed app's runtime contract.",
+      "matchPackageNames": [
+        "@microsoft/rayfin*",
+        "@microsoft/fabric-user-data-functions",
+        "@microsoft/opentelemetry-browser"
+      ],
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    }
+  ]
+}

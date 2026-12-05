@@ -1,0 +1,20 @@
+{
+  "$comment": "Accepted function contract, written by scripts/generate-openapi.mjs. Do not edit by hand.",
+  "version": "3.1.0",
+  "functions": {
+    "registryContext": "bdd2494f1785cee3",
+    "registryList": "0faa5138daf70493",
+    "registryCreate": "4a8115a1e875f042",
+    "registryUpdate": "57b74b136d93534a",
+    "registryGrant": "2eaf31d4c4d647e6",
+    "registryRevoke": "2eaf31d4c4d647e6",
+    "registryHistory": "f96862415ced4bf5",
+    "registrySeedSamples": "f3ea108c02dbe327",
+    "analyticsRecord": "26e6d64cae1dca55",
+    "registryAdmins": "616128df32f60ca0",
+    "registryAdminGrant": "2d9a369b99b5895f",
+    "registryAdminRevoke": "75c726e0b08757ac",
+    "analyticsPurgeExpired": "6fcc0fb0adf9e99f",
+    "analyticsDeleteUser": "74eb89af364d5f7d"
+  }
+}

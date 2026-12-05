@@ -1,0 +1,64 @@
+{
+  "name": "permit-rayfin-app",
+  "description": "Natural Resource Project Registry for the Government of British Columbia: register natural resource projects and their locations, share them with managers, and keep a full revision history. Built with React, Vite and Rayfin on Microsoft Fabric.",
+  "license": "Apache-2.0",
+  "author": "Microsoft",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "template": {
+    "name": "universal-app",
+    "displayName": "✨ Use default template",
+    "description": "A lean React + Vite starter that grows into anything. A built-in capability router reads what you ask for, then enables the right Rayfin services, installs the right modules, and activates the right skills — CRUD apps, functions, charts, or Fabric analytics dashboards.",
+    "hidden": true
+  },
+  "scripts": {
+    "dev": "rayfin dev",
+    "dev:frontend": "npm run -w @rayfin-app/frontend dev",
+    "build": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs && npm run -w @rayfin-app/functions build && node scripts/generate-openapi.mjs && npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build",
+    "build:fabric": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs && npm run -w @rayfin-app/functions build && node scripts/generate-openapi.mjs && npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:fabric",
+    "lint": "npm run -w @rayfin-app/frontend lint",
+    "preview": "npm run -w @rayfin-app/frontend preview",
+    "test": "npm run -w @rayfin-app/frontend test && npm run test:functions",
+    "test:functions": "npm run -w @rayfin-app/functions build && node --test \"packages/functions/test/*.test.mjs\"",
+    "test:coverage": "npm run -w @rayfin-app/frontend test:coverage && npm run test:functions:coverage",
+    "test:functions:coverage": "npm run -w @rayfin-app/functions build && node --test --experimental-test-coverage --test-coverage-include=\"packages/functions/dist/**\" --test-coverage-lines=80 --test-coverage-branches=80 --test-coverage-functions=80 \"packages/functions/test/*.test.mjs\"",
+    "openapi": "npm run -w @rayfin-app/functions build && node scripts/generate-openapi.mjs",
+    "openapi:check": "npm run -w @rayfin-app/functions build && node scripts/generate-openapi.mjs --check",
+    "test:watch": "npm run -w @rayfin-app/frontend test:watch",
+    "test:e2e": "playwright test",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json",
+    "test:e2e:install": "playwright install --with-deps chromium",
+    "e2e:serve": "npm run -w @rayfin-app/shared build && npm run -w @rayfin-app/functions build && npm run -w @rayfin-app/frontend build:e2e && npm run -w @rayfin-app/frontend preview:e2e",
+    "security:headers": "node scripts/check-security-headers.mjs",
+    "typecheck": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs && npm run -w @rayfin-app/functions build && tsc -b",
+    "pack:add": "node scripts/scaffold.mjs",
+    "test:template": "node scripts/run-template-tests.mjs",
+    "rayfin:up": "rayfin up",
+    "functions:build": "npm run -w @rayfin-app/functions build",
+    "validate:functions": "npm run -w @rayfin-app/shared build && node scripts/validate-functions.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@microsoft/rayfin-cli": "^2.1.0",
+    "@playwright/test": "^1.58.2",
+    "@microsoft/rayfin-guide": "^2.1.0",
+    "ts-json-schema-generator": "2.10.0",
+    "typescript": "~6.0.2"
+  },
+  "rayfinScriptBases": {
+    "build": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build",
+    "build:fabric": "npm run -w @rayfin-app/data build && npm run -w @rayfin-app/frontend build:fabric",
+    "typecheck": "tsc -b"
+  },
+  "rayfinPacks": [
+    "data-modeling",
+    "functions"
+  ]
+}
