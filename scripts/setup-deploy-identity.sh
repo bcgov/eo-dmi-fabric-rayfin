@@ -15,7 +15,7 @@
 #   4. A role for the identity in the target Fabric workspace (Contributor by
 #      default), through the Fabric REST API.
 #   5. Optional, on by default: the GitHub environment, with required
-#      reviewers, deployments only from `main`, and the environment variables
+#      reviewers, deployments only from `main`, and the environment secrets
 #      the workflow reads.
 #
 # Every step checks what already exists first, so the script can be re-run
@@ -27,7 +27,7 @@
 #   - Azure: permission to create a managed identity in the resource group
 #     (for example Contributor or Managed Identity Contributor on it).
 #   - Fabric: Member or Admin in the target workspace.
-#   - GitHub: admin on the repository (for the environment and its variables).
+#   - GitHub: admin on the repository (for the environment and its secrets).
 #   - Security group (only with --fabric-group): owner of that group.
 #
 # Not checked here, because reading it needs a Fabric administrator:
@@ -90,7 +90,7 @@ Options:
       --allow-pull-requests     Also let pull request runs (refs/pull/*/merge) use
                                 the environment, for .github/workflows/deploy-preview.yml;
                                 its required reviewers still approve every run
-      --skip-github             Don't create the GitHub environment or variables
+      --skip-github             Don't create the GitHub environment or its secrets
       --dry-run                 Show what would change, change nothing
   -h, --help                    Show this help
 EOF
@@ -297,10 +297,10 @@ assign_workspace_role() {
   fi
 }
 
-# --- 5. GitHub environment and variables ------------------------------------
+# --- 5. GitHub environment and secrets --------------------------------------
 configure_github() {
   if [[ "$SKIP_GITHUB" == true ]]; then
-    log_warning "Skipped GitHub. Create environment '$ENVIRONMENT' with required reviewers and set its variables by hand (listed below)."
+    log_warning "Skipped GitHub. Create environment '$ENVIRONMENT' with required reviewers and set its secrets by hand (listed below)."
     return
   fi
   if [[ ${#REVIEWERS[@]} -eq 0 ]]; then
@@ -333,16 +333,33 @@ EOF
     fi
   done
 
-  set_variable AZURE_CLIENT_ID "$CLIENT_ID"
-  set_variable AZURE_TENANT_ID "$TENANT_ID"
-  set_variable FABRIC_WORKSPACE_ID "$WORKSPACE_ID"
+  # Secrets, not variables: they aren't credentials, but GitHub prints a step's
+  # variables in the public log and masks secrets everywhere.
+  set_secret AZURE_CLIENT_ID "$CLIENT_ID"
+  set_secret AZURE_TENANT_ID "$TENANT_ID"
+  set_secret FABRIC_WORKSPACE_ID "$WORKSPACE_ID"
+  [[ -n "$APP_URL" ]] && set_secret APP_URL "$APP_URL"
   [[ -n "$ITEM_NAME" ]] && set_variable FABRIC_ITEM_NAME "$ITEM_NAME"
-  [[ -n "$APP_URL" ]] && set_variable APP_URL "$APP_URL"
+
+  # Earlier versions of this script stored the identifiers as variables.
+  local existing name
+  existing="$(gh variable list --env "$ENVIRONMENT" --repo "$GITHUB_REPO" --json name --jq '.[].name' 2>/dev/null || true)"
+  for name in AZURE_CLIENT_ID AZURE_TENANT_ID FABRIC_WORKSPACE_ID APP_URL; do
+    if grep -qx "$name" <<<"$existing"; then
+      change "Removing variable $name from environment '$ENVIRONMENT' (now a secret)" \
+        gh variable delete "$name" --env "$ENVIRONMENT" --repo "$GITHUB_REPO"
+    fi
+  done
   return 0
 }
 
+set_secret() {
+  change "Setting secret $1 on environment '$ENVIRONMENT'" \
+    gh secret set "$1" --env "$ENVIRONMENT" --repo "$GITHUB_REPO" --body "$2"
+}
+
 set_variable() {
-  change "Setting $1 on environment '$ENVIRONMENT'" \
+  change "Setting variable $1 on environment '$ENVIRONMENT'" \
     gh variable set "$1" --env "$ENVIRONMENT" --repo "$GITHUB_REPO" --body "$2"
 }
 
@@ -358,12 +375,13 @@ Client ID        : $CLIENT_ID
 Trusts           : $OIDC_SUBJECT
 Fabric workspace : $WORKSPACE_ID (role: $WORKSPACE_ROLE)
 
-GitHub environment '$ENVIRONMENT' variables:
+GitHub environment '$ENVIRONMENT' secrets:
   AZURE_CLIENT_ID      $CLIENT_ID
   AZURE_TENANT_ID      $TENANT_ID
-  FABRIC_WORKSPACE_ID  $WORKSPACE_ID${ITEM_NAME:+
-  FABRIC_ITEM_NAME     $ITEM_NAME}${APP_URL:+
-  APP_URL              $APP_URL}
+  FABRIC_WORKSPACE_ID  $WORKSPACE_ID${APP_URL:+
+  APP_URL              $APP_URL}${ITEM_NAME:+
+and variable:
+  FABRIC_ITEM_NAME     $ITEM_NAME}
 
 Still to do:
   1. Confirm with a Fabric administrator that "Service principals can call

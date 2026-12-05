@@ -37,7 +37,7 @@ defaults:
 jobs:
   preview:
     name: Rayfin preview (test)
-    # Forks get no OIDC token and no environment variables, and bot pull
+    # Forks get no OIDC token and no environment secrets, and bot pull
     # requests (dependency updates) would queue an approval on every update.
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot' }}
     runs-on: ubuntu-24.04
@@ -48,23 +48,26 @@ jobs:
       id-token: write
     # Values reach the shell only through `env:`, never interpolated into a script.
     env:
-      FABRIC_WORKSPACE_ID: ${{ vars.FABRIC_WORKSPACE_ID }}
+      FABRIC_WORKSPACE_ID: ${{ secrets.FABRIC_WORKSPACE_ID }}
       FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME || 'permit-rayfin-app' }}
       RAYFIN_TOKEN_RESOURCE: ${{ vars.RAYFIN_TOKEN_RESOURCE || 'https://api.fabric.microsoft.com' }}
       RAYFIN_TELEMETRY_ENV: github-actions
     steps:
-      # Logs of a public repository are public, and environment variables aren't
-      # masked automatically, so mask the identifiers before anything can print them.
-      - name: Mask deployment identifiers in the log
+      # Logs of a public repository are public. The workspace, tenant and client
+      # IDs are environment secrets, not variables, because GitHub prints a
+      # step's variables in its log before the step can mask them; secrets are
+      # masked everywhere.
+      - name: Check the environment is configured
         env:
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          APP_URL: ${{ vars.APP_URL }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
           set -euo pipefail
-          : "${FABRIC_WORKSPACE_ID:?Set the FABRIC_WORKSPACE_ID variable on the test environment.}"
-          for value in "$FABRIC_WORKSPACE_ID" "$AZURE_TENANT_ID" "$AZURE_CLIENT_ID" "$APP_URL"; do
-            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          for name in FABRIC_WORKSPACE_ID AZURE_TENANT_ID AZURE_CLIENT_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Set the $name secret on the GitHub environment (scripts/setup-deploy-identity.sh does)."
+              exit 1
+            fi
           done
 
       - uses: actions/checkout@v7
@@ -80,8 +83,8 @@ jobs:
       # Federated (OIDC) sign-in as the managed identity; never add a client secret.
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
       # The token stays inside this step. Rayfin's JSON output names the item,

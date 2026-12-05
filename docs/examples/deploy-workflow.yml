@@ -35,13 +35,15 @@
 #    to Admin only if a run fails on a step that needs it.
 # 5. Create the GitHub environment with required reviewers BEFORE the first run
 #    (running a workflow that names a missing environment creates it with no
-#    protection), and add these environment variables:
+#    protection), and add these environment secrets. They aren't credentials,
+#    but secrets are masked in the public log and variables aren't:
 #      AZURE_CLIENT_ID      client ID of the managed identity
 #      AZURE_TENANT_ID      Microsoft Entra tenant ID
 #      FABRIC_WORKSPACE_ID  target Fabric workspace ID
-#      FABRIC_ITEM_NAME     optional; the existing app item's name
-#                           (defaults to the project ID in rayfin/rayfin.yml)
 #      APP_URL              optional; hosted app URL for the header report
+#    and, optionally, these environment variables:
+#      FABRIC_ITEM_NAME     the existing app item's name
+#                           (defaults to the project ID in rayfin/rayfin.yml)
 #      RAYFIN_TOKEN_RESOURCE optional; token audience, default
 #                           https://api.fabric.microsoft.com. Rayfin's docs don't
 #                           name it; if the preview fails with 401, try
@@ -114,24 +116,26 @@ jobs:
       id-token: write
     # Values reach the shell only through `env:`, never interpolated into a script.
     env:
-      FABRIC_WORKSPACE_ID: ${{ vars.FABRIC_WORKSPACE_ID }}
+      FABRIC_WORKSPACE_ID: ${{ secrets.FABRIC_WORKSPACE_ID }}
       FABRIC_ITEM_NAME: ${{ vars.FABRIC_ITEM_NAME || 'permit-rayfin-app' }}
       RAYFIN_TOKEN_RESOURCE: ${{ vars.RAYFIN_TOKEN_RESOURCE || 'https://api.fabric.microsoft.com' }}
       RAYFIN_TELEMETRY_ENV: github-actions
     steps:
-      # Logs of a public repository are public. Environment variables aren't
-      # masked automatically (only secrets are), so mask the deployment's
-      # identifiers before any step, including the Azure sign-in, can print them.
-      - name: Mask deployment identifiers in the log
+      # Logs of a public repository are public. The workspace, tenant and client
+      # IDs are environment secrets, not variables, because GitHub prints a
+      # step's variables in its log before the step can mask them; secrets are
+      # masked everywhere.
+      - name: Check the environment is configured
         env:
-          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
-          APP_URL: ${{ vars.APP_URL }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
           set -euo pipefail
-          : "${FABRIC_WORKSPACE_ID:?Set the FABRIC_WORKSPACE_ID environment variable on the GitHub environment.}"
-          for value in "$FABRIC_WORKSPACE_ID" "$AZURE_TENANT_ID" "$AZURE_CLIENT_ID" "$APP_URL"; do
-            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          for name in FABRIC_WORKSPACE_ID AZURE_TENANT_ID AZURE_CLIENT_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Set the $name secret on the GitHub environment (scripts/setup-deploy-identity.sh does)."
+              exit 1
+            fi
           done
 
       - uses: actions/checkout@v7
@@ -147,8 +151,8 @@ jobs:
       # Federated (OIDC) sign-in as the managed identity; never add a client secret.
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
       # The token is fetched inside each step that needs it and never written to
@@ -187,11 +191,15 @@ jobs:
       # Report only. Add --strict to make it a post-deploy gate once the Fabric
       # hosting returns every required header (see docs/OPERATIONS.md).
       - name: Report hosting security headers
-        if: ${{ inputs.mode == 'deploy' && vars.APP_URL != '' }}
+        if: ${{ inputs.mode == 'deploy' }}
         env:
-          APP_URL: ${{ vars.APP_URL }}
+          APP_URL: ${{ secrets.APP_URL }}
         run: |
           set -euo pipefail
+          if [[ -z "$APP_URL" ]]; then
+            echo "No APP_URL secret on the environment; skipping the header report."
+            exit 0
+          fi
           node scripts/check-security-headers.mjs "$APP_URL"
 
       - name: Remove Rayfin output and sign out of Azure
