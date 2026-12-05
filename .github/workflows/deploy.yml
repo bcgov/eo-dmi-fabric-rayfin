@@ -30,7 +30,7 @@ on:
         type: choice
         options: [preview, deploy]
       allow_takeover:
-        description: Pass --allow-takeover (only matters when Rayfin's identity-takeover check is on; it's off by default in Rayfin 2.1)
+        description: Let the managed identity take over the app's identity (turns on Rayfin's identity-takeover check and passes --allow-takeover)
         required: false
         default: false
         type: boolean
@@ -140,14 +140,17 @@ jobs:
       - name: Deploy
         if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
-          ALLOW_TAKEOVER: ${{ inputs.allow_takeover }}
+          ALLOW_TAKEOVER: ${{ inputs.allow_takeover || github.event_name == 'pull_request' }}
         run: |
           set -euo pipefail
           RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
           echo "::add-mask::$RAYFIN_TOKEN"
           export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
           args=(--workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --json)
+          # Rayfin 2.1 checks the app's identity only with this feature flag on;
+          # without it, --allow-takeover does nothing.
           if [[ "$ALLOW_TAKEOVER" == "true" ]]; then
+            export RAYFIN_FEATURE_FLAGS="${RAYFIN_FEATURE_FLAGS:+$RAYFIN_FEATURE_FLAGS,}identity-takeover"
             args+=(--allow-takeover)
           fi
           status=0
