@@ -145,8 +145,8 @@ jobs:
       - name: Deploy
         if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
-          ALLOW_TAKEOVER: ${{ inputs.allow_takeover || github.event_name == 'pull_request' }}
-          SKIP_CONNECTOR_CHECK: ${{ inputs.skip_connector_check || github.event_name == 'pull_request' }}
+          ALLOW_TAKEOVER: ${{ inputs.allow_takeover }}
+          SKIP_CONNECTOR_CHECK: ${{ inputs.skip_connector_check }}
         run: |
           set -euo pipefail
           RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
@@ -177,8 +177,8 @@ jobs:
           set -euo pipefail
           RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
           echo "::add-mask::$RAYFIN_TOKEN"
-          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID" RAYFIN_FEATURE_FLAGS=identity-takeover
-          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --allow-takeover --skip-connector-check 2>&1             | sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g; s#https?://[^ )"]+#<url>#g; s/pk-[A-Za-z0-9]+/<key>/g'             || true
+          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID"
+          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes 2>&1             | sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g; s#https?://[^ )"]+#<url>#g; s/pk-[A-Za-z0-9]+/<key>/g'             || true
 
       # Report only. Add --strict to make it a post-deploy gate once the Fabric
       # hosting returns every required header (see docs/DEPLOYMENT.md).
