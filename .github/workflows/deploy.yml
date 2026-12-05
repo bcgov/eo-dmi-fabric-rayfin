@@ -167,6 +167,19 @@ jobs:
           node scripts/report-rayfin-result.mjs deploy-result.json success
           exit "$status"
 
+      # TEMPORARY, for the end-to-end test: Rayfin's --json output leaves out the
+      # Fabric error behind a failed takeover, so repeat the deployment in its
+      # readable mode with every ID, URL and key replaced. Removed with the
+      # pull_request trigger.
+      - name: Show Rayfin's failure details (temporary)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        run: |
+          set -euo pipefail
+          RAYFIN_TOKEN="$(az account get-access-token --resource "$RAYFIN_TOKEN_RESOURCE" --query accessToken --output tsv)"
+          echo "::add-mask::$RAYFIN_TOKEN"
+          export RAYFIN_TOKEN RAYFIN_WORKSPACE_ID="$FABRIC_WORKSPACE_ID" RAYFIN_FEATURE_FLAGS=identity-takeover
+          npx rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --item-name "$FABRIC_ITEM_NAME" --yes --allow-takeover --skip-connector-check 2>&1             | sed -E 's/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/<id>/g; s#https?://[^ )"]+#<url>#g; s/pk-[A-Za-z0-9]+/<key>/g'             || true
+
       # Report only. Add --strict to make it a post-deploy gate once the Fabric
       # hosting returns every required header (see docs/DEPLOYMENT.md).
       - name: Report hosting security headers
