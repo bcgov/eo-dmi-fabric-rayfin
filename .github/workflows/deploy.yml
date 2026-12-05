@@ -1,58 +1,7 @@
-# NOT ACTIVE. This file is kept outside .github/workflows on purpose, so GitHub
-# never runs it. To enable it, finish the setup below, then move it to
-# .github/workflows/deploy.yml.
-#
-# Manual, approved release to Fabric. It runs every CI gate first, then waits
-# for approval on the GitHub environment before any remote write. Run it with
-# `mode: preview` first: that signs in and resolves the workspace without
-# changing anything.
-#
-# Sign-in: a user-assigned managed identity with a federated credential for
-# GitHub Actions, so no secret exists anywhere. The Rayfin CLI doesn't read
-# Azure CLI credentials, so the job asks Azure for a Fabric token and passes it
-# to Rayfin as RAYFIN_TOKEN (Rayfin guide: cli/environment-variables.md).
-#
-# Setup, once per GitHub environment (`test`, `production`).
-# scripts/setup-deploy-identity.sh does steps 1, 2, 4 and 5 from a terminal,
-# and adds the identity to the step 3 security group with --fabric-group.
-# Run it with --dry-run first; --help lists its options. By hand:
-# 1. Create a user-assigned managed identity in an Azure resource group your
-#    team controls. It needs no Azure role assignments.
-# 2. Add a federated credential to it:
-#      issuer   https://token.actions.githubusercontent.com
-#      subject  <prefix>:environment:<environment name>
-#    This repository uses immutable OIDC subjects, so <prefix> includes IDs:
-#    repo:bcgov@916280/eo-dmi-fabric-rayfin@1484066453. GitHub reports it at
-#    GET /repos/bcgov/eo-dmi-fabric-rayfin/actions/oidc/customization/sub
-#    (sub_claim_prefix). A wrong subject fails sign-in with AADSTS700213.
-#      audience api://AzureADTokenExchange
-# 3. The Fabric tenant setting "Service principals can call Fabric public
-#    APIs" must be on, for the whole organization or for a security group that
-#    contains the identity; workspace access alone isn't enough. It's on by
-#    default for new tenants. Only a Fabric administrator can see or change it;
-#    a preview run fails with 401 or 403 if it's off.
-# 4. Add the identity to the target Fabric workspace as Contributor. Raise it
-#    to Admin only if a run fails on a step that needs it.
-# 5. Create the GitHub environment with required reviewers BEFORE the first run
-#    (running a workflow that names a missing environment creates it with no
-#    protection), and add these environment secrets. They aren't credentials,
-#    but secrets are masked in the public log and variables aren't:
-#      AZURE_CLIENT_ID      client ID of the managed identity
-#      AZURE_TENANT_ID      Microsoft Entra tenant ID
-#      FABRIC_WORKSPACE_ID  target Fabric workspace ID
-#      APP_URL              optional; hosted app URL for the header report
-#    and, optionally, these environment variables:
-#      FABRIC_ITEM_NAME     the existing app item's name
-#                           (defaults to the project ID in rayfin/rayfin.yml)
-#      RAYFIN_TOKEN_RESOURCE optional; token audience, default
-#                           https://api.fabric.microsoft.com. Rayfin's docs don't
-#                           name it; if the preview fails with 401, try
-#                           https://analysis.windows.net/powerbi/api
-#
-# First real deployment: the app item currently runs as the person who last
-# deployed it. A deployment by the managed identity takes over the app's
-# identity, which Rayfin refuses without consent. Run once with
-# `allow_takeover: true`, preferably against a test workspace first.
+# Manual, approved release to Microsoft Fabric. It runs every CI gate, then
+# signs in as the deploy managed identity through the chosen GitHub environment
+# and runs `rayfin up`. `mode: preview` changes nothing; `mode: deploy` writes
+# to Fabric. Setup, troubleshooting and how the pieces fit: docs/DEPLOYMENT.md.
 #
 # CI has no rayfin/.deployments.json, so the job names the existing item
 # (--workspace-id and --item-name) and passes --yes, which lets Rayfin reuse
@@ -63,10 +12,13 @@
 name: Deploy
 
 on:
+  # TEMPORARY: runs this workflow from pull request #1 once, for an end-to-end
+  # test before it exists on main. Removed in the next commit.
+  pull_request:
   workflow_dispatch:
     inputs:
       environment:
-        description: GitHub environment (with required reviewers) to deploy to
+        description: GitHub environment to deploy to
         required: true
         default: test
         type: choice
@@ -78,7 +30,7 @@ on:
         type: choice
         options: [preview, deploy]
       allow_takeover:
-        description: Consent to the managed identity taking over the app's identity (first deployment by this workflow only)
+        description: Pass --allow-takeover (only matters when Rayfin's identity-takeover check is on; it's off by default in Rayfin 2.1)
         required: false
         default: false
         type: boolean
@@ -89,11 +41,10 @@ permissions: {}
 
 # Never cancel a deployment part-way through.
 concurrency:
-  group: deploy-${{ inputs.environment }}
+  group: deploy-${{ inputs.environment || 'test' }}
   cancel-in-progress: false
 
-# `shell: bash` runs every step with `-e -o pipefail`, so a failed deploy piped
-# through `tee` still fails the step.
+# `shell: bash` runs every step with `-e -o pipefail`.
 defaults:
   run:
     shell: bash
@@ -110,7 +61,7 @@ jobs:
     needs: gates
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.environment || 'test' }}
     permissions:
       contents: read
       id-token: write
@@ -171,7 +122,7 @@ jobs:
           exit "$status"
 
       - name: Deploy
-        if: ${{ inputs.mode == 'deploy' }}
+        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
           ALLOW_TAKEOVER: ${{ inputs.allow_takeover }}
         run: |
@@ -189,9 +140,9 @@ jobs:
           exit "$status"
 
       # Report only. Add --strict to make it a post-deploy gate once the Fabric
-      # hosting returns every required header (see docs/OPERATIONS.md).
+      # hosting returns every required header (see docs/DEPLOYMENT.md).
       - name: Report hosting security headers
-        if: ${{ inputs.mode == 'deploy' }}
+        if: ${{ inputs.mode == 'deploy' || github.event_name == 'pull_request' }}
         env:
           APP_URL: ${{ secrets.APP_URL }}
         run: |
