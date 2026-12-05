@@ -20,7 +20,11 @@
 #    team controls. It needs no Azure role assignments.
 # 2. Add a federated credential to it:
 #      issuer   https://token.actions.githubusercontent.com
-#      subject  repo:bcgov/eo-dmi-fabric-rayfin:environment:<environment name>
+#      subject  <prefix>:environment:<environment name>
+#    This repository uses immutable OIDC subjects, so <prefix> includes IDs:
+#    repo:bcgov@916280/eo-dmi-fabric-rayfin@1484066453. GitHub reports it at
+#    GET /repos/bcgov/eo-dmi-fabric-rayfin/actions/oidc/customization/sub
+#    (sub_claim_prefix). A wrong subject fails sign-in with AADSTS700213.
 #      audience api://AzureADTokenExchange
 # 3. The Fabric tenant setting "Service principals can call Fabric public
 #    APIs" must be on, for the whole organization or for a security group that

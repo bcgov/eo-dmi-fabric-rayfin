@@ -142,7 +142,10 @@ case "$ENVIRONMENT" in
 esac
 [[ -z "$APP_URL" || "$APP_URL" =~ ^https:// ]] || die "--app-url must start with https://"
 
-# GitHub's OIDC token for a job that uses an environment has this subject.
+# GitHub's OIDC token for a job that uses an environment has the subject
+# <prefix>:environment:<name>. The prefix is repo:<owner>/<repo> by default, but
+# a repository on immutable subjects uses repo:<owner>@<id>/<repo>@<id>;
+# resolve_oidc_subject reads the real prefix from GitHub.
 OIDC_ISSUER='https://token.actions.githubusercontent.com'
 OIDC_AUDIENCE='api://AzureADTokenExchange'
 OIDC_SUBJECT="repo:${GITHUB_REPO}:environment:${ENVIRONMENT}"
@@ -372,9 +375,26 @@ Still to do:
 EOF
 }
 
+# Uses the subject prefix GitHub reports for the repository, which accounts for
+# immutable subjects and claim customizations. A credential with the wrong
+# subject fails sign-in with AADSTS700213.
+resolve_oidc_subject() {
+  local prefix=''
+  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    prefix="$(gh api "repos/${GITHUB_REPO}/actions/oidc/customization/sub" --jq '.sub_claim_prefix // empty' 2>/dev/null || true)"
+  fi
+  if [[ "$prefix" == repo:* ]]; then
+    OIDC_SUBJECT="${prefix}:environment:${ENVIRONMENT}"
+  else
+    log_warning "Couldn't read ${GITHUB_REPO}'s OIDC subject format from GitHub; assuming the default. If sign-in fails with AADSTS700213, set the credential's subject to the one in the failed run's log."
+  fi
+  log_info "GitHub OIDC subject: $OIDC_SUBJECT"
+}
+
 main() {
   [[ "$DRY_RUN" == true ]] && log_info 'Dry run: reading only, nothing will be changed.'
   check_prerequisites
+  resolve_oidc_subject
   create_identity
   create_federated_credential
   add_to_fabric_group
