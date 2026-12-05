@@ -1,40 +1,42 @@
 # Project Registry API
 
-You can read and change registry data over HTTPS through the app's Rayfin functions, the same API the web app uses.
+You can read and change registry data over HTTPS through the Rayfin functions of the app.
+The web app uses the same API.
 
 The OpenAPI 3.1 specification is in [`packages/frontend/public/openapi.json`](../packages/frontend/public/openapi.json).
-It is also published with the app at `/openapi.json` on the app's hosted URL.
-Both the specification and the marked tables on this page are generated from code, so they can't drift. See [How this page stays current](#how-this-page-stays-current).
-The app's hosting is protected, so you must sign in to open that URL.
+The app also publishes it at `/openapi.json` on the hosted URL of the app.
+The hosting is protected. Thus, you must sign in to open that URL.
+The generator makes the specification and the marked tables on this page from the code. Thus, they stay the same as the code.
+For more information, refer to [How this page stays current](#how-this-page-stays-current).
 
-> **Verification status (December 3, 2026):** the operations, ranges and rules below match the deployed code and are checked by unit tests.
-> Calling the API with plain HTTP from outside the app has not been verified against the live app yet.
-> The one attempt used an Azure CLI token without the required scope, and the token exchange returned 401.
-> Test with a correctly scoped token before relying on this flow.
+> **Verification status (December 3, 2026):** the operations, ranges and rules on this page agree with the deployed code. Unit tests check them.
+> Nobody has tested a plain HTTP call from outside the app against the live app yet.
+> The only test used an Azure CLI token without the necessary scope. The token exchange returned 401.
+> Test with a token that has the correct scope before you use this flow.
 
 ## Connection values
 
 | Setting | Where to find it |
 | --- | --- |
-| Base URL (`{base}` below) | `VITE_RAYFIN_API_URL`. It has the form `https://<region>.pbidedicated.windows.net/v1/tenants/<tenant-id>/workspaces/<workspace-id>/appbackends/<app-item-id>/BaaSService`. |
-| Publishable key | `VITE_RAYFIN_PUBLISHABLE_KEY`. It's public and safe to embed, but it unlocks nothing on its own. |
+| Base URL (`{base}` below) | `VITE_RAYFIN_API_URL`. Its format is `https://<region>.pbidedicated.windows.net/v1/tenants/<tenant-id>/workspaces/<workspace-id>/appbackends/<app-item-id>/BaaSService`. |
+| Publishable key | `VITE_RAYFIN_PUBLISHABLE_KEY`. It is public and you can put it in a client. It does not give access to data alone. |
 | Tenant | The Microsoft Entra tenant of the Fabric workspace. |
 
-After a deployment, `rayfin env --framework vite` writes these values to `packages/frontend/.env.local`, and `rayfin up status` shows them.
-They aren't recorded in this repository: they belong to whichever workspace the app is deployed to.
+After a deployment, `rayfin env --framework vite` writes these values to `packages/frontend/.env.local`. `rayfin up status` also shows them.
+This repository does not record them, because they are different for each workspace.
 
 ## Authentication
 
-Every call runs as a signed-in user.
-The same owner, manager and administrator rules apply as in the app.
-There is no app-only access and no API key that unlocks data on its own.
+Each call runs as a signed-in user.
+The owner, manager and administrator rules of the app apply.
+There is no app-only access. There is no API key that gives access to data alone.
 
 1. Get a **delegated** Microsoft Entra access token for the user.
-   - It must come from the Fabric workspace's tenant.
-   - It must have the scope `https://analysis.windows.net/powerbi/api/Item.Execute.All`.
-   - Request it through an Entra app registration that is allowed to ask for that Power BI permission, for example with MSAL.
-     The Azure CLI's built-in client can't request this scope.
-   - The user needs access to the app item in the Fabric workspace.
+   - The token must come from the tenant of the Fabric workspace.
+   - The token must have the scope `https://analysis.windows.net/powerbi/api/Item.Execute.All`.
+   - Request the token through an Entra app registration that can ask for that Power BI permission, for example with MSAL.
+     The built-in client of the Azure CLI cannot request this scope.
+   - The user must have access to the app item in the Fabric workspace.
 2. Exchange the Entra token for a Rayfin session:
 
    ```http
@@ -44,10 +46,10 @@ There is no app-only access and no API key that unlocks data on its own.
    ```
 
    The response is `{ accessToken, tokenType, expiresIn, refreshToken, scope }`.
-3. Send `Authorization: Bearer <accessToken>` and the `X-Publishable-Key` header on every function call.
-   Exchange the token again when the session expires after `expiresIn` seconds or a call returns 401.
+3. Send `Authorization: Bearer <accessToken>` and the `X-Publishable-Key` header with each function call.
+4. If the session expires after `expiresIn` seconds, or if a call returns 401, exchange the token again.
 
-In TypeScript, the Rayfin SDK does the exchange and refresh for you:
+In TypeScript, the Rayfin SDK does the exchange and the refresh:
 
 ```ts
 import { RayfinClient } from '@microsoft/rayfin-client';
@@ -66,13 +68,13 @@ await signInWithEntraToken(client.auth, { entraToken });
 const page = await client.functions.registryList.invoke({ scope: 'mine', offset: 0 });
 ```
 
-For Node.js without a browser, and for full details, see `auth/direct-entra-auth.md` in the installed `@microsoft/rayfin-guide` package.
-`packages/frontend/src/lib/registry-api.ts` shows the app's own typed calls.
+For Node.js without a browser, and for all the details, refer to `auth/direct-entra-auth.md` in the installed `@microsoft/rayfin-guide` package.
+`packages/frontend/src/lib/registry-api.ts` shows the typed calls of the app.
 
-## Calling a function
+## Call a function
 
-Every operation is `POST {base}/functions/{name}/invoke`.
-The JSON body holds the named parameters, or `{}` when there are none.
+Each operation is `POST {base}/functions/{name}/invoke`.
+The JSON body contains the named parameters. If there are no parameters, the body is `{}`.
 
 ```bash
 curl -sS -X POST "$BASE/functions/registryList/invoke" \
@@ -82,7 +84,7 @@ curl -sS -X POST "$BASE/functions/registryList/invoke" \
   -d '{"scope":"mine","offset":0}'
 ```
 
-HTTP 200 means the function ran.
+HTTP 200 tells you that the function ran.
 The result is in `output`:
 
 ```json
@@ -95,42 +97,43 @@ The result is in `output`:
 }
 ```
 
-A rejected request still returns HTTP 200, with an `output` such as `{ "ok": false, "code": "validation", "message": "…" }`.
+A refused request also returns HTTP 200, with an `output` such as `{ "ok": false, "code": "validation", "message": "…" }`.
 
-Other HTTP statuses come from the platform, not the app:
+The platform, not the app, sends the other HTTP statuses:
 
 | Status | Meaning |
 | --- | --- |
-| 401 | The session is missing or has expired. |
-| 403 | Access was refused. |
-| 404 | The function name doesn't exist. |
-| 429 | The request was throttled. |
+| 401 | The session is missing or expired. |
+| 403 | The platform refused access. |
+| 404 | The function name does not exist. |
+| 429 | The platform limited the request rate. |
 | 5xx | A server error. |
 
-The SDK also accepts `output` sent as a JSON string, so parse `output` when it is a string.
+The SDK also accepts `output` as a JSON string. If `output` is a string, parse it.
 
 ## Operations
 
 <!-- BEGIN GENERATED: operations -->
 | Function | Body | Who can call it | Summary |
 | --- | --- | --- | --- |
-| `registryContext` | `{}` | Anyone signed in | Identify the signed-in user and whether they are an administrator |
-| `registryList` | `{ scope, offset }` | Anyone; `all` needs an administrator | List projects, newest first |
-| `registryCreate` | `{ input }` | Anyone signed in, who becomes the owner | Create a project owned by the caller |
-| `registryUpdate` | `{ id, input, expectedVersion }` | The owner or a delegated manager | Replace a project's details |
+| `registryContext` | `{}` | Anyone signed in | Identify the signed-in user and show if the user is an administrator |
+| `registryList` | `{ scope, offset }` | Anyone; only an administrator can use `all` | List projects, newest first |
+| `registryCreate` | `{ input }` | Anyone who is signed in. That person becomes the owner. | Create a project. The caller is the owner. |
+| `registryUpdate` | `{ id, input, expectedVersion }` | The owner or a delegated manager | Replace the details of a project |
 | `registryGrant` | `{ id, managerId, expectedVersion }` | The owner | Let another user manage a project |
 | `registryRevoke` | `{ id, managerId, expectedVersion }` | The owner | Remove a manager from a project |
-| `registryHistory` | `{ id, offset }` | The owner, a manager or an administrator | List a project's revisions, newest first |
-| `registrySeedSamples` | `{}` | An administrator | Load the B.C. sample projects (idempotent) |
-| `analyticsRecord` | `{ events }` | Anyone signed in; rows are attributed to the caller | Store a batch of web-analytics events (page views, time on page, clicks) |
+| `registryHistory` | `{ id, offset }` | The owner, a manager or an administrator | List the revisions of a project, newest first |
+| `registrySeedSamples` | `{}` | An administrator | Add the B.C. sample projects (idempotent) |
+| `analyticsRecord` | `{ events }` | Anyone who is signed in. The rows belong to the caller. | Keep a batch of web-analytics events (page views, time on page, clicks) |
 | `registryAdmins` | `{}` | An administrator | List administrators |
 | `registryAdminGrant` | `{ subject, note }` | An administrator | Make a user an administrator |
-| `registryAdminRevoke` | `{ subject }` | An administrator | Remove an app-granted administrator |
-| `analyticsPurgeExpired` | `{}` | An administrator | Delete web-analytics rows older than the retention period |
-| `analyticsDeleteUser` | `{ subject }` | An administrator | Delete one person's web-analytics rows |
+| `registryAdminRevoke` | `{ subject }` | An administrator | Remove an administrator that was added in the app |
+| `analyticsPurgeExpired` | `{}` | An administrator | Delete web-analytics rows that are older than the retention period |
+| `analyticsDeleteUser` | `{ subject }` | An administrator | Delete the web-analytics rows of one person |
 <!-- END GENERATED: operations -->
 
-Administrators can read every project and its history, but they can't edit or delegate projects they don't own or manage.
+Administrators can read all projects and their history.
+They cannot edit or delegate a project that they do not own or manage.
 
 <!-- BEGIN GENERATED: shapes -->
 A `ProjectInput` has `locations`, `projectId`, `name`, `description`; each location has `label`, `address`, `latitude`, `longitude`.
@@ -161,29 +164,30 @@ A `Revision` has `snapshot`, `id`, `projectId`, `version`, `action`, `actorId`, 
 <!-- END GENERATED: limits -->
 
 - **Locations** are WGS 84 decimal-degree points.
-  The check uses a bounding box, not the provincial border, so a point just across the Alberta, Yukon or U.S. border can pass if it is still inside the box.
-- **Text** is trimmed before its length is checked, and control characters are rejected.
-- **Paging:** lists return rows newest first.
-  Start at `offset: 0`, then repeat with `nextOffset` until it is `null`.
-- **Concurrent changes:** updates and manager changes need the project's current `version` as `expectedVersion`.
-  - A `conflict` result means someone else changed the project first, so read it again and retry.
-  - Each successful change increases `version` by 1 and records one revision.
-- **Delegation:** `managerId` is the other person's user ID.
-  They can find it in the app by opening the signed-in user menu (top right), or as `userId` from `registryContext`.
-  Managers can edit the project but can't give or remove access.
+  The check uses a bounding box, not the provincial border.
+  Thus, a point near the border with Alberta, Yukon or the U.S. can pass if it is in the box.
+- **Text:** the function removes the spaces at the start and the end before it checks the length. It refuses control characters.
+- **Paging:** lists return the newest rows first.
+  Start at `offset: 0`. Then send the request again with `nextOffset` until `nextOffset` is `null`.
+- **Concurrent changes:** updates and manager changes need the current `version` of the project as `expectedVersion`.
+  - A `conflict` result tells you that another user changed the project first. Read the project again and try again.
+  - Each successful change adds 1 to `version` and records one revision.
+- **Delegation:** `managerId` is the user ID of the other person.
+  The person finds it in the menu under their name, at the top right of the app. It is also `userId` in the result of `registryContext`.
+  Managers can edit the project. They cannot give or remove access.
 
 ### Error codes
 
 <!-- BEGIN GENERATED: errors -->
 | `code` | Meaning | What to do |
 | --- | --- | --- |
-| `validation` | The body broke one of the rules; `message` says which. | Don't retry. Fix the request using `message`. |
-| `forbidden` | You don't have permission for this project or action. | Don't retry. Ask the project owner or an administrator for access. |
-| `not_found` | There is no project with that `id`, or the user isn't an administrator granted in the app. | Don't retry. Check the identifier. |
-| `conflict` | `expectedVersion` is out of date. | Read the project again, reapply your change to the latest `version`, then retry once. |
-| `duplicate` | Another project already uses that `projectId`. | Don't retry. Use a different `projectId`, or treat the existing record as the result. |
-| `unavailable` | The database had a temporary problem; retry with backoff. | Retry reads with exponential backoff (for example 1, 2 and 4 seconds, at most 3 attempts). Before retrying a write, read the record to check whether the first attempt was saved, because writes aren't idempotent. |
-| `rate_limited` | You sent too many requests in a short time. Nothing was saved. | Wait for the rate-limit window to pass, then retry. Don't retry in a tight loop. |
+| `validation` | The body does not obey a rule. `message` tells which rule. | Do not try again. Correct the request with the information in `message`. |
+| `forbidden` | You do not have permission for this project or action. | Do not try again. Ask the project owner or an administrator for access. |
+| `not_found` | No project has that `id`, or the user is not an administrator that was added in the app. | Do not try again. Examine the identifier. |
+| `conflict` | `expectedVersion` is not current. | Read the project again. Apply your change to the latest `version`. Then try again one time. |
+| `duplicate` | Another project already uses that `projectId`. | Do not try again. Use a different `projectId`, or use the existing record as the result. |
+| `unavailable` | The database had a temporary problem. Try again after a delay. | Try reads again with exponential backoff (for example 1, 2 and 4 seconds, with no more than 3 attempts). Writes are not idempotent. Thus, before you try a write again, read the record to find if the first attempt saved it. |
+| `rate_limited` | You sent too many requests in a short time. Nothing was saved. | Wait until the rate-limit window ends. Then try again. Do not try again in a fast loop. |
 <!-- END GENERATED: errors -->
 
 ## Service limits and retries
@@ -202,61 +206,65 @@ API version: **3.1.0**.
 | Web-analytics retention | 180 days after `receivedAt`; `analyticsPurgeExpired` and `analyticsDeleteUser` delete up to 5,000 rows per call |
 <!-- END GENERATED: service-limits -->
 
-- Limits apply to each signed-in user, counted in the database over a sliding window, so they hold across all function instances.
-- Over a limit, the function returns `rate_limited` and saves nothing. Wait for the window to pass before you try again.
-- The platform can also return HTTP 429 before your call reaches a function. Wait and retry, and honour `Retry-After` when it is present.
-- Writes aren't idempotent. After a timeout or `unavailable` result, read the record before you retry a write.
-- Every call needs a current Rayfin session and the `X-Publishable-Key` header. See [Authentication](#authentication).
+- The limits apply to each signed-in user. The database counts them in a sliding window. Thus, they apply to all function instances.
+- If a user goes above a limit, the function returns `rate_limited` and does not save. Wait until the window ends before you try again.
+- The platform can also return HTTP 429 before your call gets to a function. Wait and try again. If `Retry-After` is present, obey it.
+- Writes are not idempotent. After a timeout or an `unavailable` result, read the record before you try a write again.
+- Each call needs a current Rayfin session and the `X-Publishable-Key` header. Refer to [Authentication](#authentication).
 
 ## Versioning and deprecation
 
-The API version is in `info.version` of the OpenAPI specification and at the top of [Service limits and retries](#service-limits-and-retries).
-It follows [semantic versioning](https://semver.org/):
+The API version is in `info.version` of the OpenAPI specification. It is also at the top of [Service limits and retries](#service-limits-and-retries).
+The version uses [semantic versioning](https://semver.org/):
 
 | Change | Version part | Examples |
 | --- | --- | --- |
-| Breaking | MAJOR | Remove or rename a function, input, output field or error code. Add a required input. Make a limit stricter in a way callers already depend on. |
+| Breaking | MAJOR | Remove or rename a function, an input, an output field or an error code. Add a required input. Make a limit stricter when callers depend on the old limit. |
 | Backward compatible | MINOR | Add a function, an optional input, an output field or an error code. Make a limit less strict. |
-| Documentation only | PATCH | Fix or clarify wording. |
+| Documentation only | PATCH | Correct or clarify the text. |
 
 Rules for changes:
 
-1. Set the new version in `packages/functions/src/api-version.ts`, then run `npm run openapi`.
-   The generator stops with an error when the contract changed but the version did not, or when a function was removed without a new MAJOR version.
+1. Set the new version in `packages/functions/src/api-version.ts`. Then run `npm run openapi`.
+   The generator stops with an error if the contract changed but the version did not.
+   It also stops if a function was removed without a new MAJOR version.
    It records the accepted contract in `packages/functions/api-contract.json`.
-2. Before a breaking change, mark the old function or field as deprecated in `packages/functions/api-docs.json` and announce it to known API users.
-   Keep the old behaviour for at least 90 days, or one release cycle if that is longer.
-3. Record each version and its changes in the pull request that makes them, and tell API users through the app's support channel.
-4. Clients must ignore output fields they don't know, and handle error codes they don't know as `unavailable`.
+2. Before a breaking change, mark the old function or field as deprecated in `packages/functions/api-docs.json`. Tell the known API users.
+   Keep the old behavior for 90 days or one release cycle. Use the longer period.
+3. Record each version and its changes in the pull request that makes them. Tell the API users through the support channel of the app.
+4. Clients must ignore output fields that they do not know. Clients must process an unknown error code as `unavailable`.
 
 ## Read-only Data API
 
-The Rayfin Data API (GraphQL) also exposes `RegistryProject`, `RegistryRevision`, `RegistryAdministrator`, `RegistryAdministratorChange` and `WebAnalyticsEvent`.
-These are **read-only**, and row-level security limits them to rows you own (for `RegistryAdministrator`, your own entry; for `RegistryAdministratorChange`, changes you made).
-Use the functions above for every write, and for anything that needs manager or administrator visibility.
+The Rayfin Data API (GraphQL) also gives access to `RegistryProject`, `RegistryRevision`, `RegistryAdministrator`, `RegistryAdministratorChange` and `WebAnalyticsEvent`.
+This access is **read-only**. Row-level security limits it to the rows that you own.
+For `RegistryAdministrator`, you can read only your own entry. For `RegistryAdministratorChange`, you can read only the changes that you made.
+Use the functions for all writes, and for all data that needs manager or administrator access.
 
 ## How this page stays current
 
-Rayfin doesn't publish an OpenAPI document.
-Its only generated API contract is the TypeScript type `AppFunctionsSchema` in `packages/functions/src/types.ts`, which Rayfin typegen rebuilds from the function source.
+Rayfin does not publish an OpenAPI document.
+Its only generated API contract is the TypeScript type `AppFunctionsSchema` in `packages/functions/src/types.ts`.
+Rayfin typegen builds this type again from the function source.
 
-`scripts/generate-openapi.mjs` builds everything else from that type:
+`scripts/generate-openapi.mjs` makes all the other items from that type:
 
 | Output | Source |
 | --- | --- |
 | Request and response schemas | `AppFunctionsSchema`, converted with `ts-json-schema-generator` |
-| Ranges, lengths, page size and scopes | `BC_BOUNDS`, `LIMITS` and `LIST_SCOPES` in `packages/functions/src/validation.ts`, the same constants the functions enforce |
-| Server URL and publishable key | Placeholders only; the real values come from each deployment (see [Connection values](#connection-values)) |
+| Ranges, lengths, page size and scopes | `BC_BOUNDS`, `LIMITS` and `LIST_SCOPES` in `packages/functions/src/validation.ts`. The functions use the same constants. |
+| Server URL and publishable key | Placeholders only. The real values come from each deployment (refer to [Connection values](#connection-values)). |
 | Summaries, access and error descriptions | `packages/functions/api-docs.json` |
 
 The generator writes `packages/frontend/public/openapi.json` and the tables between the `GENERATED` markers on this page.
-It runs in every build, so a deployed app always serves a matching spec.
+It runs in each build. Thus, a deployed app always serves a specification that agrees with its code.
 
-It stops with an error when:
-- a function is added or removed without a matching entry in `api-docs.json`;
-- an error code is added or removed without a description;
-- a function takes a new input field that has no published rule.
+The generator stops with an error in these conditions:
 
-`npm test` runs `npm run openapi:check`, which fails when the committed spec or this page is out of date.
-Run `npm run openapi` to refresh them.
-Text outside the markers is still written by hand.
+- A function is added or removed without an entry in `api-docs.json`.
+- An error code is added or removed without a description.
+- A function has a new input field that has no published rule.
+
+`npm test` runs `npm run openapi:check`. This check fails if the committed specification or this page is not current.
+To update them, run `npm run openapi`.
+People write the text outside the markers. The generator does not change it.

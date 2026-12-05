@@ -123,6 +123,29 @@ Do not assume `node_modules` or installer-written lockfiles were restored.
   Inspect the returned schema before consuming it.
 - Read [`app-design`](.agents/skills/app-design/SKILL.md) before creating or changing the UI.
 
+## Technical documentation
+
+Write all technical documentation in ASD-STE100 Simplified Technical English.
+This rule applies to `README.md`, `docs/*.md`, `SECURITY.md`, `TODO.md`, `MATURITY_REPORT.md`, `packages/*/*.md`, and the user-facing text of issue templates.
+It does not apply to legal text (`LICENSE`, `THIRD_PARTY_NOTICES.md`, `CODE_OF_CONDUCT.md`), to the template files in `.agents/` and `scripts/pack-manifest.md`, or to generated tables between `GENERATED` markers.
+To change generated text, change its source and run the generator.
+
+- Write short sentences.
+  Use no more than 20 words in a procedural sentence and no more than 25 words in a descriptive sentence.
+- Write paragraphs of no more than six sentences, with one topic in each paragraph.
+- Use the active voice and the simple present tense.
+  Use the past tense only for a record of what occurred, for example a test or a deployment.
+- Write instructions as commands, with one instruction in each step: "Run the script.", not "You should run the script."
+- Put a condition before its instruction: "If the preview fails, examine the log."
+- Use one word for one meaning and keep it, for example "deploy", "workspace" and "managed identity".
+- Use simple, common words: "use", not "utilize"; "start", not "initiate"; "examine", not "inspect thoroughly".
+- Do not use contractions, slang or idioms.
+  Write "do not", not "don't".
+- Do not use "-ing" words as nouns or adjectives when another form is clear.
+- Use articles ("a", "an", "the") before nouns.
+- Use a note, a caution or a warning only for safety, data loss or a security risk, and put it before the step it applies to.
+- Keep technical names, commands, file paths, error messages and code exactly as they are, in code format.
+
 <!-- BEGIN RAYFIN COPILOT PLUGIN -->
 ## Plugin compatibility invariants
 

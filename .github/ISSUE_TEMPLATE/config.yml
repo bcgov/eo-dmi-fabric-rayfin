@@ -2,4 +2,4 @@ blank_issues_enabled: true
 contact_links:
   - name: Report a security vulnerability privately
     url: https://github.com/bcgov/eo-dmi-fabric-rayfin/security/advisories/new
-    about: Don't open a public issue for a vulnerability that isn't public yet. Report it privately here.
+    about: Do not open a public issue for a vulnerability that is not public yet. Report it privately here.

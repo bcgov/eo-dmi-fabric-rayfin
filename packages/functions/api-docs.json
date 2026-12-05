@@ -3,104 +3,104 @@
   "operations": {
     "registryContext": {
       "tag": "Projects",
-      "summary": "Identify the signed-in user and whether they are an administrator",
+      "summary": "Identify the signed-in user and show if the user is an administrator",
       "access": "Anyone signed in",
-      "description": "Opening the app records your verified email against your `userId`, so other people see your email instead of your account ID and can add you by email."
+      "description": "When you open the app, the app records your verified email with your `userId`. Thus, other people see your email, not your account ID, and they can add you by email."
     },
     "registryList": {
       "tag": "Projects",
       "summary": "List projects, newest first",
-      "description": "`mine` returns projects you own or manage. `all` returns every project and requires an administrator. Continue with `nextOffset` until it is null. Each project's `people` gives the email for its owner, managers and last editor where known; show the account ID for anyone missing.",
-      "access": "Anyone; `all` needs an administrator"
+      "description": "`mine` returns the projects that you own or manage. `all` returns all projects, and only an administrator can use it. Send the request again with `nextOffset` until it is null. The `people` of each project give the emails of its owner, managers and last editor, if they are known. If an email is missing, show the account ID.",
+      "access": "Anyone; only an administrator can use `all`"
     },
     "registryCreate": {
       "tag": "Projects",
-      "summary": "Create a project owned by the caller",
-      "description": "The result is `duplicate` when another project already uses the `projectId`.",
-      "access": "Anyone signed in, who becomes the owner"
+      "summary": "Create a project. The caller is the owner.",
+      "description": "If another project uses the `projectId`, the result is `duplicate`.",
+      "access": "Anyone who is signed in. That person becomes the owner."
     },
     "registryUpdate": {
       "tag": "Projects",
-      "summary": "Replace a project's details",
-      "description": "`input` replaces every editable field, including the full location list. `expectedVersion` must equal the project's current `version`, otherwise the result is `conflict`; read the project again and retry.",
+      "summary": "Replace the details of a project",
+      "description": "`input` replaces all editable fields, with the full list of locations. `expectedVersion` must be the same as the current `version` of the project. If it is not, the result is `conflict`. Read the project again and try again.",
       "access": "The owner or a delegated manager"
     },
     "registryGrant": {
       "tag": "Delegation",
       "summary": "Let another user manage a project",
-      "description": "`managerId` is the other person's `userId` from `registryContext`, or the email of someone who has opened the app. An email that no one has used to open the app, or that more than one account uses, returns `validation`. Granting someone who already manages the project returns `validation` and saves nothing.",
+      "description": "`managerId` is the `userId` of the other person from `registryContext`, or the email of a person who opened the app. If nobody used the email to open the app, or if more than one account uses it, the result is `validation`. If the person already manages the project, the result is `validation` and nothing is saved.",
       "access": "The owner"
     },
     "registryRevoke": {
       "tag": "Delegation",
       "summary": "Remove a manager from a project",
-      "description": "Revoking someone who is not a manager of the project returns `validation` and saves nothing.",
+      "description": "If the person is not a manager of the project, the result is `validation` and nothing is saved.",
       "access": "The owner"
     },
     "registryHistory": {
       "tag": "History",
-      "summary": "List a project's revisions, newest first",
+      "summary": "List the revisions of a project, newest first",
       "access": "The owner, a manager or an administrator",
-      "description": "`actorEmail` is the email of the person who made the change, or empty when it is not known."
+      "description": "`actorEmail` is the email of the person who made the change. If the email is not known, it is empty."
     },
     "registrySeedSamples": {
       "tag": "Administration",
-      "summary": "Load the B.C. sample projects (idempotent)",
+      "summary": "Add the B.C. sample projects (idempotent)",
       "access": "An administrator"
     },
     "analyticsRecord": {
       "tag": "Web analytics",
-      "summary": "Store a batch of web-analytics events (page views, time on page, clicks)",
-      "description": "The app sends these automatically from its OpenTelemetry log processor; you rarely call this directly. The server sets the row `id`, the caller as `owner_id`, and `receivedAt`. Unknown properties are dropped. Rows are readable through the `WebAnalyticsEvent` data entity by their owner only.",
-      "access": "Anyone signed in; rows are attributed to the caller"
+      "summary": "Keep a batch of web-analytics events (page views, time on page, clicks)",
+      "description": "The OpenTelemetry log processor of the app sends these events automatically. Usually, you do not call this function directly. The server sets the row `id`, the caller as `owner_id`, and `receivedAt`. The server discards unknown properties. Only the owner of a row can read it, through the `WebAnalyticsEvent` data entity.",
+      "access": "Anyone who is signed in. The rows belong to the caller."
     },
     "registryAdmins": {
       "tag": "Administration",
       "summary": "List administrators",
-      "description": "`configured` lists the bootstrap administrators set in code, by email. `administrators` lists people granted administration in the app, newest first, with their `email` where known.",
+      "description": "`configured` lists the bootstrap administrators in the code, by email. `administrators` lists the people that administrators added in the app, newest first, with their `email` if it is known.",
       "access": "An administrator"
     },
     "registryAdminGrant": {
       "tag": "Administration",
       "summary": "Make a user an administrator",
-      "description": "`subject` is the person's `userId` from `registryContext`, or the email of someone who has opened the app. `note` is an optional label for people reading the list; it is not used for access checks. The grant is recorded in `RegistryAdministratorChanges`. The result is `duplicate` when the user is already an app-granted administrator.",
+      "description": "`subject` is the `userId` of the person from `registryContext`, or the email of a person who opened the app. `note` is an optional label for the people who read the list. Access checks do not use it. `RegistryAdministratorChanges` records the grant. If the user is already an administrator that was added in the app, the result is `duplicate`.",
       "access": "An administrator"
     },
     "registryAdminRevoke": {
       "tag": "Administration",
-      "summary": "Remove an app-granted administrator",
-      "description": "Only administrators granted in the app can be removed here; bootstrap administrators are changed in code. You can't remove yourself. The removal is recorded in `RegistryAdministratorChanges`.",
+      "summary": "Remove an administrator that was added in the app",
+      "description": "This function removes only administrators that were added in the app. To change bootstrap administrators, change the code. You cannot remove yourself. `RegistryAdministratorChanges` records the removal.",
       "access": "An administrator"
     },
     "analyticsPurgeExpired": {
       "tag": "Web analytics",
-      "summary": "Delete web-analytics rows older than the retention period",
-      "description": "Deletes one batch of rows whose `receivedAt` is before `cutoff`. Repeat while `more` is `true`.",
+      "summary": "Delete web-analytics rows that are older than the retention period",
+      "description": "Deletes one batch of rows with a `receivedAt` before `cutoff`. While `more` is `true`, call the function again.",
       "access": "An administrator"
     },
     "analyticsDeleteUser": {
       "tag": "Web analytics",
-      "summary": "Delete one person's web-analytics rows",
-      "description": "For a deletion request. `subject` is the person's `userId`, or the email of someone who has opened the app. Deletes one batch; repeat while `more` is `true`.",
+      "summary": "Delete the web-analytics rows of one person",
+      "description": "Use this function for a deletion request. `subject` is the `userId` of the person, or the email of a person who opened the app. The function deletes one batch. While `more` is `true`, call it again.",
       "access": "An administrator"
     }
   },
   "errorCodes": {
-    "validation": "The body broke one of the rules; `message` says which.",
-    "forbidden": "You don't have permission for this project or action.",
-    "not_found": "There is no project with that `id`, or the user isn't an administrator granted in the app.",
-    "conflict": "`expectedVersion` is out of date.",
+    "validation": "The body does not obey a rule. `message` tells which rule.",
+    "forbidden": "You do not have permission for this project or action.",
+    "not_found": "No project has that `id`, or the user is not an administrator that was added in the app.",
+    "conflict": "`expectedVersion` is not current.",
     "duplicate": "Another project already uses that `projectId`.",
-    "unavailable": "The database had a temporary problem; retry with backoff.",
+    "unavailable": "The database had a temporary problem. Try again after a delay.",
     "rate_limited": "You sent too many requests in a short time. Nothing was saved."
   },
   "retry": {
-    "validation": "Don't retry. Fix the request using `message`.",
-    "forbidden": "Don't retry. Ask the project owner or an administrator for access.",
-    "not_found": "Don't retry. Check the identifier.",
-    "conflict": "Read the project again, reapply your change to the latest `version`, then retry once.",
-    "duplicate": "Don't retry. Use a different `projectId`, or treat the existing record as the result.",
-    "unavailable": "Retry reads with exponential backoff (for example 1, 2 and 4 seconds, at most 3 attempts). Before retrying a write, read the record to check whether the first attempt was saved, because writes aren't idempotent.",
-    "rate_limited": "Wait for the rate-limit window to pass, then retry. Don't retry in a tight loop."
+    "validation": "Do not try again. Correct the request with the information in `message`.",
+    "forbidden": "Do not try again. Ask the project owner or an administrator for access.",
+    "not_found": "Do not try again. Examine the identifier.",
+    "conflict": "Read the project again. Apply your change to the latest `version`. Then try again one time.",
+    "duplicate": "Do not try again. Use a different `projectId`, or use the existing record as the result.",
+    "unavailable": "Try reads again with exponential backoff (for example 1, 2 and 4 seconds, with no more than 3 attempts). Writes are not idempotent. Thus, before you try a write again, read the record to find if the first attempt saved it.",
+    "rate_limited": "Wait until the rate-limit window ends. Then try again. Do not try again in a fast loop."
   }
 }
