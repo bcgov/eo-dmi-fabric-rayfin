@@ -309,7 +309,11 @@ async function main() {
   const outputs = [[SPEC_PATH, spec], [DOC_PATH, doc], [CONTRACT_PATH, contract]];
   const stale = [];
   for (const [file, content] of outputs) {
-    const current = existsSync(file) ? (await readFile(file, 'utf8')).replace(/\r\n/g, '\n') : null;
+    // Read without an existence check first: a missing file is the one expected error.
+    const current = await readFile(file, 'utf8').then(
+      (text) => text.replace(/\r\n/g, '\n'),
+      (error) => { if (error.code === 'ENOENT') return null; throw error; },
+    );
     if (current === content.replace(/\r\n/g, '\n')) continue;
     if (check) stale.push(path.relative(root, file));
     else await writeFile(file, content);

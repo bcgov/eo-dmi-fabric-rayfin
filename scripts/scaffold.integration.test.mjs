@@ -9,11 +9,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  closeSync,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   realpathSync,
   readFileSync,
@@ -124,18 +127,26 @@ function runVisualValidator(dir, extra = []) {
 }
 
 function snapshotApp(root, directory = root, snapshot = new Map()) {
-  for (const name of readdirSync(directory).sort()) {
-    if (name === 'node_modules') continue;
-    const path = join(directory, name);
+  const entries = readdirSync(directory, { withFileTypes: true }).sort(
+    (left, right) => (left.name < right.name ? -1 : 1)
+  );
+  for (const entry of entries) {
+    if (entry.name === 'node_modules') continue;
+    const path = join(directory, entry.name);
     const key = path.slice(root.length + 1);
-    const stat = lstatSync(path);
-    if (stat.isSymbolicLink()) {
+    if (entry.isSymbolicLink()) {
       snapshot.set(key, { link: readlinkSync(path) });
-    } else if (stat.isDirectory()) {
+    } else if (entry.isDirectory()) {
       snapshot.set(key, 'directory');
       snapshotApp(root, path, snapshot);
     } else {
-      snapshot.set(key, { bytes: readFileSync(path), mode: stat.mode });
+      const fd = openSync(path, 'r');
+      try {
+        const { mode } = fstatSync(fd);
+        snapshot.set(key, { bytes: readFileSync(fd), mode });
+      } finally {
+        closeSync(fd);
+      }
     }
   }
   return snapshot;
