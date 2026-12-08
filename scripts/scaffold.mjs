@@ -36,15 +36,18 @@ import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
+  closeSync,
+  constants,
   copyFileSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readdirSync,
   readFileSync,
   rmdirSync,
   rmSync,
-  statSync,
   utimesSync,
   writeFileSync,
 } from 'node:fs';
@@ -129,14 +132,43 @@ function createPackTransaction(root) {
     }
   }
 
+  // Opens before it inspects, and reads from that handle, so the bytes cannot
+  // come from a file that replaced the inspected one.
   function snapshot(path) {
     assertLocalPath(path);
-    const stat = lstatSync(path, { throwIfNoEntry: false });
-    if (!stat) return undefined;
-    if (!stat.isFile() || stat.nlink !== 1) {
-      throw new Error(`Not a single-link regular file: ${display(path)}`);
+    const refuse = () =>
+      new Error(`Not a single-link regular file: ${display(path)}`);
+    const isSingleFile = (stat) => stat.isFile() && stat.nlink === 1;
+    let fd;
+    try {
+      // Where the platform has these flags, do not follow a link or wait on a pipe.
+      fd = openSync(
+        path,
+        constants.O_RDONLY |
+          (constants.O_NOFOLLOW ?? 0) |
+          (constants.O_NONBLOCK ?? 0)
+      );
+    } catch (error) {
+      // A dangling link also fails to open, but it is not an absent file.
+      const stat = lstatSync(path, { throwIfNoEntry: false });
+      if (!stat) return undefined;
+      throw isSingleFile(stat) ? error : refuse();
     }
-    return { bytes: readFileSync(path), stat };
+    try {
+      // Windows follows links on open, so the name must still be the open file.
+      const stat = lstatSync(path);
+      const opened = fstatSync(fd);
+      if (
+        !isSingleFile(stat) ||
+        stat.dev !== opened.dev ||
+        stat.ino !== opened.ino
+      ) {
+        throw refuse();
+      }
+      return { bytes: readFileSync(fd), stat };
+    } finally {
+      closeSync(fd);
+    }
   }
 
   function same(left, right) {
@@ -782,6 +814,19 @@ export function installPackDirectory({
 }
 
 /**
+ * Reads a pack source in one step. A directory returns `undefined`, so there is
+ * no separate type check that can go stale before the read.
+ */
+function readUnlessDirectory(path) {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error.code === 'EISDIR') return undefined;
+    throw error;
+  }
+}
+
+/**
  * Copies a directory, leaving any destination that already exists alone.
  *
  * A pack is idempotent, so re-applying it must not undo work done since the
@@ -800,12 +845,12 @@ function copyDir(fromDir, toDir, onFile, dryRun, onSkip, force, transaction) {
   for (const name of readdirSync(fromDir)) {
     const from = join(fromDir, name);
     const to = join(toDir, name);
-    if (statSync(from).isDirectory())
+    const source = readUnlessDirectory(from);
+    if (source === undefined)
       copyDir(from, to, onFile, dryRun, onSkip, force, transaction);
     else if (existsSync(to) && !force) {
       const same =
-        seedDigest(readFileSync(to, 'utf8')) ===
-        seedDigest(readFileSync(from, 'utf8'));
+        seedDigest(readFileSync(to, 'utf8')) === seedDigest(source);
       if (!same) onSkip(to);
     } else {
       if (!dryRun) {
@@ -1309,7 +1354,8 @@ function main(transaction) {
       markSourceChanged(entry.to);
       continue;
     }
-    if (statSync(from).isDirectory()) {
+    const source = readUnlessDirectory(from);
+    if (source === undefined) {
       copyDir(
         from,
         to,
@@ -1331,8 +1377,7 @@ function main(transaction) {
       // or edits made since the first run. An identical file is not a
       // customization, so it is not reported as one.
       const same =
-        seedDigest(readFileSync(to, 'utf8')) ===
-        seedDigest(readFileSync(from, 'utf8'));
+        seedDigest(readFileSync(to, 'utf8')) === seedDigest(source);
       if (!same)
         preserved.push({
           to: entry.to,
